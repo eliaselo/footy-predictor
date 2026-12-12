@@ -20,6 +20,21 @@ python -m footy picks         # this week's predictions and value picks -> repor
 python -m footy check Arsenal Bournemouth 1.75 4.30 5.50   # compare YOUR bookie's H/D/A odds with fair odds
 ```
 
+### Paper trading (do this before staking real money)
+
+```bash
+python -m footy track add Arsenal Bournemouth D 4.30 --book SportPesa   # log a pick at the odds YOU can get
+python -m footy track add-picks                                         # or log every value pick at its listed best price
+# after the games:
+python -m footy download && python -m footy track settle               # fills in scores and closing odds
+python -m footy track report                                            # profit, ROI, average CLV, % beating the close
+```
+
+The log is `bets/paper_bets.csv` (open it in Excel or Google Sheets). Stakes are
+units, no money involved. CLV compares your odds with the sharp closing price
+after removing the margin: if your average CLV stays above zero over 100-200
+bets, the edge is probably real. Profit alone needs far more bets to mean anything.
+
 Run `download` then `picks` before each round. Run `backtest` again every few weeks.
 Options: `picks --bankroll 5000 --min-edge 0.05`.
 
@@ -90,4 +105,4 @@ every bet with the closing odds. If your average CLV is positive after
 - Over/under and Asian handicap value (Dixon-Coles already gives the score matrix)
 - xG-based ratings (Understat/FBref) instead of goals only
 - Lineup/injury adjustments close to kickoff
-- Add Kenyan bookmaker odds as the bet price and track a paper-trading log
+- Add Kenyan bookmaker odds as the bet price automatically

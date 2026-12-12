@@ -4,6 +4,8 @@
   python -m footy backtest            # walk-forward backtest, writes reports/
   python -m footy picks               # predictions + value picks for upcoming fixtures
   python -m footy check "Arsenal" "Chelsea" 2.10 3.40 3.60   # compare your bookie's odds to fair odds
+  python -m footy track add Arsenal Bournemouth D 4.30 --book SportPesa   # paper-trade a pick
+  python -m footy track settle && python -m footy track report            # after the games
 """
 from __future__ import annotations
 
@@ -122,6 +124,21 @@ def cmd_check(a):
         print(f"{k}: your odds {o:.2f}  fair {f:.2f}  edge {edge:+.1%} {flag}")
 
 
+def cmd_track(a):
+    from . import tracker
+    if a.action == "add":
+        if len(a.args) < 4:
+            raise SystemExit('usage: footy track add HOME AWAY PICK(H/D/A) ODDS [--book NAME] [--stake N]')
+        tracker.add(a.args[0], a.args[1], a.args[2], float(a.args[3]), book=a.book or "", stake=a.stake or 1.0)
+    elif a.action == "add-picks":
+        n = tracker.add_picks(book=a.book or "best price", stake=a.stake)
+        print(f"Logged {n} pick(s).")
+    elif a.action == "settle":
+        tracker.settle()
+    elif a.action == "report":
+        tracker.report()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="footy")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -141,6 +158,12 @@ def main(argv=None):
         ck.add_argument(n, type=float)
     ck.add_argument("--min-edge", type=float, default=0.03)
     ck.set_defaults(fn=cmd_check)
+    tr = sub.add_parser("track", help="paper-trading log: add | add-picks | settle | report")
+    tr.add_argument("action", choices=["add", "add-picks", "settle", "report"])
+    tr.add_argument("args", nargs="*")
+    tr.add_argument("--book")
+    tr.add_argument("--stake", type=float)
+    tr.set_defaults(fn=cmd_track)
     a = p.parse_args(argv)
     a.fn(a)
 
