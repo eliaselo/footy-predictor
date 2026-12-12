@@ -14,6 +14,7 @@ python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\a
 pip install -r requirements.txt
 python -m footy download      # ~10 seasons of results + odds + upcoming fixtures (football-data.co.uk)
 python -m footy backtest      # ~30 s, writes reports/backtest.md and trains the blend weights
+pip install --no-deps penaltyblog && pip install tqdm pulp fsspec networkx plotly matplotlib   # only for --ensemble
 python -m footy backtest --ensemble   # ~6 min, also tests the extra models below
 python -m footy picks         # this week's predictions and value picks -> reports/picks.csv
 python -m footy check Arsenal Bournemouth 1.75 4.30 5.50   # compare YOUR bookie's H/D/A odds with fair odds
