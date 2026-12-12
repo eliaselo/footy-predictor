@@ -9,35 +9,48 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 EPS = 1e-6
+PROB_MODELS_ALL = ["dc", "bp", "nb", "wb"]
+RATING_COLS = ["massey_diff", "massey_off_diff", "massey_def_diff", "colley_diff", "pi_gd"]
+FORM_COLS = ["form_gf_diff", "form_ga_diff", "form_sf_diff", "form_sa_diff", "form_tf_diff", "form_ta_diff",
+             "form_pts_diff", "form_sot_share_diff"]
+
+# kind -> (probability models, use elo, extra numeric columns, use market)
+KINDS = {
+    "elo": ([], True, [], False),
+    "model": (["dc"], True, [], False),
+    "market_blend": (["dc"], True, [], True),
+    "ensemble": (PROB_MODELS_ALL, True, RATING_COLS + FORM_COLS, False),
+    "ensemble_market": (PROB_MODELS_ALL, True, RATING_COLS + FORM_COLS, True),
+}
 
 
-def features(df: pd.DataFrame, use_market: bool) -> np.ndarray:
-    cols = [np.log(df[[f"dc_{k}" for k in "HDA"]].clip(EPS).to_numpy()), (df[["elo_diff"]].to_numpy() / 100.0)]
-    if use_market:
+def features(df: pd.DataFrame, kind: str) -> np.ndarray:
+    probs, use_elo, extra, use_mkt = KINDS[kind]
+    cols = [np.log(df[[f"{m}_{k}" for k in "HDA"]].clip(EPS).to_numpy()) for m in probs]
+    if use_elo:
+        cols.append(df[["elo_diff"]].to_numpy() / 100.0)
+    if extra:
+        cols.append(df[extra].to_numpy(float))
+    if use_mkt:
         cols.append(np.log(df[[f"mkt_{k}" for k in "HDA"]].clip(EPS).to_numpy()))
     return np.hstack(cols)
 
 
-def elo_features(df: pd.DataFrame) -> np.ndarray:
-    return df[["elo_diff"]].to_numpy() / 100.0
-
-
 class Blender:
     def __init__(self, kind: str = "model", alpha: float = 1e-3):
-        assert kind in {"model", "market_blend", "elo"}
+        assert kind in KINDS
         self.kind = kind
-        self.lr = LogisticRegression(alpha=alpha, max_iter=5000)
-
-    def _x(self, df):
-        if self.kind == "elo":
-            return elo_features(df)
-        return features(df, use_market=self.kind == "market_blend")
+        # many correlated inputs in the ensemble, so standardise and regularise a bit more
+        reg = alpha if kind in {"elo", "model", "market_blend"} else 1e-2
+        self.lr = make_pipeline(StandardScaler(), LogisticRegression(alpha=reg, max_iter=5000))
 
     def fit(self, df: pd.DataFrame) -> "Blender":
-        self.lr.fit(self._x(df), df["result"].to_numpy())
+        self.lr.fit(features(df, self.kind), df["result"].to_numpy())
         return self
 
     def predict(self, df: pd.DataFrame) -> np.ndarray:
-        return self.lr.predict_proba(self._x(df))
+        return self.lr.predict_proba(features(df, self.kind))

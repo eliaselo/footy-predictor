@@ -14,6 +14,7 @@ python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\a
 pip install -r requirements.txt
 python -m footy download      # ~10 seasons of results + odds + upcoming fixtures (football-data.co.uk)
 python -m footy backtest      # ~30 s, writes reports/backtest.md and trains the blend weights
+python -m footy backtest --ensemble   # ~6 min, also tests the extra models below
 python -m footy picks         # this week's predictions and value picks -> reports/picks.csv
 python -m footy check Arsenal Bournemouth 1.75 4.30 5.50   # compare YOUR bookie's H/D/A odds with fair odds
 ```
@@ -30,6 +31,7 @@ Options: `picks --bankroll 5000 --min-edge 0.05`.
 | Dixon-Coles | `footy/dixon_coles.py` | Poisson goals model with attack/defence ratings, home advantage, low-score correction, exponential time decay (half-life about a year), ridge shrinkage |
 | Elo | `footy/elo.py` | Goal-difference Elo, season-to-season regression, promoted teams start below average |
 | Blend + calibration | `footy/blend.py` | Multinomial logistic regression on log-probabilities (a log-linear pool). Trained only on earlier seasons' out-of-sample predictions |
+| Extra models (optional) | `footy/ensemble.py` | From the open-source [penaltyblog](https://github.com/martineastwood/penaltyblog) library: bivariate Poisson, negative binomial, Weibull copula goal models; Massey, Colley and pi ratings. Plus recent-form features (goals, shots, shots on target, points), an idea borrowed from mhaythornthwaite/Football_Prediction_Project (MIT) |
 | Backtest | `footy/backtest.py` | Weekly refits, log loss / Brier / RPS, value-bet simulation with quarter Kelly (max 2% stake), ROI with bootstrap CI, closing line value (CLV) |
 
 ## Honest results (Aug 2019 to Dec 2026, 13,115 matches)
@@ -46,6 +48,21 @@ Full table: [reports/backtest.md](reports/backtest.md).
 | Bookmaker opening odds | **0.972** | **0.196** |
 | Model + market blend | 0.973 | 0.196 |
 | Bookmaker closing odds | 0.970 | 0.196 |
+
+**Adding more models (Dec 2026, `--ensemble`)**
+
+| | log loss | RPS |
+|---|---|---|
+| Model v1 (DC + Elo) | 0.9894 | 0.2017 |
+| Model v2 (+ bivariate Poisson, negative binomial, Weibull, Massey, Colley, pi, form) | 0.9888 | 0.2008 |
+| Bookmaker opening odds | **0.9721** | **0.1963** |
+| Model v2 + market | 0.9782 | 0.1974 |
+
+The bigger ensemble is a little more accurate than v1 (and its raw bets lose
+less: -9% instead of -11% at Bet365), but the gap to the market barely moves,
+and blending it with the market is *worse* than the market alone. The extra
+goal models are near-copies of Dixon-Coles, so they add little new information.
+`picks` therefore still uses the simpler v1 + market blend.
 
 **What this means**
 

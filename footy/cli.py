@@ -7,6 +7,11 @@
 """
 from __future__ import annotations
 
+import os
+
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")  # many small fits in parallel processes: avoid thread oversubscription
+
 import argparse
 import warnings
 from pathlib import Path
@@ -30,7 +35,16 @@ def cmd_backtest(a):
     df = load_results()
     print(f"{len(df)} matches, seasons {df.season.min()}-{df.season.max()}, leagues {sorted(df.league.unique())}")
     oos = bt.build_oos(df)
-    ev = bt.add_blends(oos)
+    kinds = ("elo", "model", "market_blend")
+    if a.ensemble:
+        from .ensemble import build_features, fill_missing
+        print("Building ensemble features (bivariate Poisson, negative binomial, Weibull, Massey, Colley, pi, form)."
+              " This takes about 5 minutes...")
+        start = oos.date.min()
+        feats = build_features(df, start)
+        oos = fill_missing(oos.join(feats))
+        kinds = kinds + ("ensemble", "ensemble_market")
+    ev = bt.add_blends(oos, kinds=kinds)
     oos.to_csv(bt.OOS_PATH, index=False)
     REPORTS.mkdir(exist_ok=True)
     scores = bt.score_table(ev)
@@ -40,8 +54,10 @@ def cmd_backtest(a):
              "## Betting simulation (quarter Kelly, max 2% stake, one bet per match, odds <= 8)\n",
              "| strategy | price | min edge | bets | ROI | ROI 95% CI | avg CLV | beat close |",
              "|---|---|---|---|---|---|---|---|"]
-    strategies = [("model", "Model only (DC+Elo)"), ("market_blend", "Model+market blend"),
+    strategies = [("model", "Model v1 only (DC+Elo)"), ("market_blend", "Model v1 + market blend"),
                   ("mkt", "Sharp fair odds only (line shopping)")]
+    if a.ensemble:
+        strategies[2:2] = [("ensemble", "Model v2 only (full ensemble)"), ("ensemble_market", "Model v2 + market")]
     for pre, label in strategies:
         for price in ("b365", "max"):
             for e in (0.02, 0.05):
@@ -110,7 +126,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="footy")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("download").set_defaults(fn=cmd_download)
-    sub.add_parser("backtest").set_defaults(fn=cmd_backtest)
+    btp = sub.add_parser("backtest")
+    btp.add_argument("--ensemble", action="store_true",
+                     help="also test the extra penaltyblog models, ratings and form features (slower)")
+    btp.set_defaults(fn=cmd_backtest)
     pk = sub.add_parser("picks")
     pk.add_argument("--bankroll", type=float, default=1000.0)
     pk.add_argument("--min-edge", type=float, default=0.03)

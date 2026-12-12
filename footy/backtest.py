@@ -41,11 +41,12 @@ def build_oos(df: pd.DataFrame, **dc_kw) -> pd.DataFrame:
     return out
 
 
-def add_blends(oos: pd.DataFrame, min_train_seasons: int = 1) -> pd.DataFrame:
+def add_blends(oos: pd.DataFrame, min_train_seasons: int = 1,
+               kinds=("elo", "model", "market_blend")) -> pd.DataFrame:
     """For each season, fit blenders on all earlier seasons' out-of-sample rows, predict that season."""
     oos = oos.dropna(subset=[f"mkt_{k}" for k in "HDA"]).copy()
     seasons = sorted(oos.season.unique())
-    for kind in ("elo", "model", "market_blend"):
+    for kind in kinds:
         for k in "HDA":
             oos[f"{kind}_{k}"] = np.nan
         for i, s in enumerate(seasons):
@@ -56,15 +57,22 @@ def add_blends(oos: pd.DataFrame, min_train_seasons: int = 1) -> pd.DataFrame:
             p = Blender(kind).fit(train).predict(oos[test])
             for j, k in enumerate("HDA"):
                 oos.loc[test, f"{kind}_{k}"] = p[:, j]
-    return oos.dropna(subset=["model_H"])
+    return oos.dropna(subset=[f"{kinds[-1]}_H"])
+
+
+SCORE_ROWS = [("Elo only", "elo"), ("Dixon-Coles (raw)", "dc"), ("Bivariate Poisson (raw)", "bp"),
+              ("Negative binomial (raw)", "nb"), ("Weibull copula (raw)", "wb"),
+              ("Model v1: DC+Elo blend", "model"), ("Model v2: full ensemble", "ensemble"),
+              ("Market (opening, Shin)", "mkt"), ("Model v1 + market", "market_blend"),
+              ("Model v2 + market", "ensemble_market"), ("Market (closing, Shin)", "close")]
 
 
 def score_table(ev: pd.DataFrame) -> pd.DataFrame:
     y = ev.result.to_numpy()
     rows = {}
-    for name, pre in [("Elo only", "elo"), ("Dixon-Coles (raw)", "dc"), ("Model: DC+Elo blend", "model"),
-                      ("Market (opening, Shin)", "mkt"), ("Model+market blend", "market_blend"),
-                      ("Market (closing, Shin)", "close")]:
+    for name, pre in SCORE_ROWS:
+        if f"{pre}_H" not in ev.columns:
+            continue
         p = ev[[f"{pre}_{k}" for k in "HDA"]].to_numpy()
         p = p / p.sum(1, keepdims=True)
         rows[name] = {"log_loss": log_loss(p, y), "brier": brier(p, y), "rps": rps(p, y)}

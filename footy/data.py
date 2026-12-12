@@ -85,6 +85,8 @@ def normalise(df: pd.DataFrame) -> pd.DataFrame:
     if "FTHG" in df.columns:
         out["hg"] = pd.to_numeric(df["FTHG"], errors="coerce")
         out["ag"] = pd.to_numeric(df["FTAG"], errors="coerce")
+        for src, dst in (("HS", "hs"), ("AS", "as_"), ("HST", "hst"), ("AST", "ast")):
+            out[dst] = pd.to_numeric(df[src], errors="coerce") if src in df.columns else np.nan
     for k in "HDA":
         out[f"open_{k}"] = _first(df, [f"PS{k}", f"BFE{k}", f"Avg{k}", f"BbAv{k}"])
         out[f"close_{k}"] = _first(df, [f"PSC{k}", f"BFEC{k}", f"AvgC{k}", f"PS{k}", f"BFE{k}", f"Avg{k}"])
