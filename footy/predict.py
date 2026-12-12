@@ -1,0 +1,73 @@
+"""Predict upcoming fixtures and flag value bets."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from . import dixon_coles as dc
+from .backtest import kelly_fraction
+from .blend import Blender
+from .elo import Elo
+from .odds import shin
+
+
+def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.DataFrame,
+                     bankroll: float = 1000.0, min_edge: float = 0.03, kelly_mult: float = 0.25,
+                     max_stake: float = 0.02) -> pd.DataFrame:
+    """Fit on everything up to now, predict fixtures, return one row per fixture with any value pick.
+
+    oos: out-of-sample backtest rows used to train the blenders (so blend weights are honest).
+    """
+    elo = Elo()
+    for r in results.itertuples():
+        elo.update(r.home, r.away, r.hg, r.ag, r.season)
+    current_season = results.season.max()
+
+    fx = fixtures.copy()
+    rows = []
+    for lg, g in fx.groupby("league"):
+        params = dc.fit(results[results.league == lg], as_of=g.date.min())
+        for idx, r in g.iterrows():
+            for t in (r.home, r.away):
+                elo._maybe_regress(t, current_season)
+            rows.append({"idx": idx, **dc.predict(params, r.home, r.away), "elo_diff": elo.diff(r.home, r.away)})
+    fx = fx.join(pd.DataFrame(rows).set_index("idx"))
+
+    fair = shin(fx[[f"open_{k}" for k in "HDA"]].to_numpy())
+    for i, k in enumerate("HDA"):
+        fx[f"mkt_{k}"] = fair[:, i]
+
+    train = oos.dropna(subset=[f"mkt_{k}" for k in "HDA"])
+    model = Blender("model").fit(train)
+    blend = Blender("market_blend").fit(train)
+    pm = model.predict(fx)
+    has_mkt = fx[[f"mkt_{k}" for k in "HDA"]].notna().all(axis=1).to_numpy()
+    pb = np.full_like(pm, np.nan)
+    if has_mkt.any():
+        pb[has_mkt] = blend.predict(fx[has_mkt])
+    for i, k in enumerate("HDA"):
+        fx[f"model_{k}"] = pm[:, i]
+        fx[f"blend_{k}"] = pb[:, i]
+
+    picks = []
+    for _, r in fx.iterrows():
+        best = None
+        for k in "HDA":
+            p = r[f"blend_{k}"]
+            o = r[f"max_{k}"]
+            if np.isfinite(p) and np.isfinite(o) and o <= 8:
+                edge = p * o - 1
+                if edge >= min_edge and (best is None or edge > best[1]):
+                    best = (k, edge, p, o)
+        if best:
+            k, edge, p, o = best
+            stake = bankroll * min(max_stake, kelly_mult * kelly_fraction(p, o))
+            picks.append({"pick": k, "edge": edge, "best_odds": o, "stake": round(stake, 2)})
+        else:
+            picks.append({"pick": "", "edge": np.nan, "best_odds": np.nan, "stake": 0.0})
+    fx = pd.concat([fx.reset_index(drop=True), pd.DataFrame(picks)], axis=1)
+    return fx
+
+
+def fair_odds_for(p: np.ndarray) -> np.ndarray:
+    return 1 / np.clip(p, 1e-9, 1)

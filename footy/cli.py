@@ -1,0 +1,130 @@
+"""Command line interface.
+
+  python -m footy download            # fetch results, odds and upcoming fixtures
+  python -m footy backtest            # walk-forward backtest, writes reports/
+  python -m footy picks               # predictions + value picks for upcoming fixtures
+  python -m footy check "Arsenal" "Chelsea" 2.10 3.40 3.60   # compare your bookie's odds to fair odds
+"""
+from __future__ import annotations
+
+import argparse
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import backtest as bt
+from .data import DATA_DIR, LEAGUES, download, load_fixtures, load_results
+
+warnings.filterwarnings("ignore")
+REPORTS = Path(__file__).resolve().parent.parent / "reports"
+pd.set_option("display.width", 200, "display.max_columns", 30)
+
+
+def cmd_download(a):
+    download()
+
+
+def cmd_backtest(a):
+    df = load_results()
+    print(f"{len(df)} matches, seasons {df.season.min()}-{df.season.max()}, leagues {sorted(df.league.unique())}")
+    oos = bt.build_oos(df)
+    ev = bt.add_blends(oos)
+    oos.to_csv(bt.OOS_PATH, index=False)
+    REPORTS.mkdir(exist_ok=True)
+    scores = bt.score_table(ev)
+    lines = [f"# Backtest report\n", f"Out-of-sample matches scored: {len(ev)} "
+             f"({ev.date.min():%Y-%m-%d} to {ev.date.max():%Y-%m-%d}).\n",
+             "## Accuracy (lower is better)\n", scores.round(4).to_markdown(), "\n",
+             "## Betting simulation (quarter Kelly, max 2% stake, one bet per match, odds <= 8)\n",
+             "| strategy | price | min edge | bets | ROI | ROI 95% CI | avg CLV | beat close |",
+             "|---|---|---|---|---|---|---|---|"]
+    strategies = [("model", "Model only (DC+Elo)"), ("market_blend", "Model+market blend"),
+                  ("mkt", "Sharp fair odds only (line shopping)")]
+    for pre, label in strategies:
+        for price in ("b365", "max"):
+            for e in (0.02, 0.05):
+                s = bt.bet_summary(bt.simulate_bets(ev, pre, price, min_edge=e), n_boot=500)
+                if s["bets"] == 0:
+                    continue
+                lines.append(f"| {label} | {price} | {e:.0%} | {s['bets']} | {s['roi']:+.1%} | "
+                             f"{s['roi_95ci'][0]:+.1%} to {s['roi_95ci'][1]:+.1%} | {s['avg_clv']:+.1%} | "
+                             f"{s['pct_beat_close']:.0%} |")
+                if pre == "market_blend" and price == "max" and e == 0.02:
+                    bt.simulate_bets(ev, pre, price, min_edge=e).to_csv(REPORTS / "backtest_bets.csv", index=False)
+    text = "\n".join(lines) + "\n"
+    (REPORTS / "backtest.md").write_text(text)
+    print(text)
+
+
+def cmd_picks(a):
+    from .predict import predict_fixtures
+    if not bt.OOS_PATH.exists():
+        raise SystemExit("Run `python -m footy backtest` first (it trains the blend weights).")
+    oos = pd.read_csv(bt.OOS_PATH, parse_dates=["date"])
+    results = load_results()
+    fx = load_fixtures()
+    fx = fx[fx.date >= pd.Timestamp.today().normalize()]
+    if fx.empty:
+        raise SystemExit("No upcoming fixtures for the top-5 leagues in fixtures.csv. Run download again later.")
+    out = predict_fixtures(results, fx, oos, bankroll=a.bankroll, min_edge=a.min_edge)
+    view = pd.DataFrame({
+        "date": out.date.dt.strftime("%a %d %b"),
+        "league": out.league.map(LEAGUES),
+        "match": out.home + " v " + out.away,
+        "xG": out.xg_home.round(2).astype(str) + "-" + out.xg_away.round(2).astype(str),
+        "H%": (100 * out.blend_H.fillna(out.model_H)).round(0),
+        "D%": (100 * out.blend_D.fillna(out.model_D)).round(0),
+        "A%": (100 * out.blend_A.fillna(out.model_A)).round(0),
+        "O2.5%": (100 * out.dc_over25).round(0),
+        "fair H/D/A": [" / ".join(f"{1/p:.2f}" for p in r) for r in
+                       out[["blend_H", "blend_D", "blend_A"]].fillna(out[["model_H", "model_D", "model_A"]].rename(
+                           columns=lambda c: c.replace("model", "blend"))).to_numpy()],
+        "pick": out.pick, "odds": out.best_odds, "edge": (100 * out.edge).round(1), "stake": out.stake,
+    })
+    print(view.to_string(index=False))
+    REPORTS.mkdir(exist_ok=True)
+    view.to_csv(REPORTS / "picks.csv", index=False)
+    print(f"\nSaved reports/picks.csv. Value picks: {(out.pick != '').sum()}. 'odds' is the best price across "
+          "the books football-data tracks; check your own bookie's price is at least the fair price before betting.")
+
+
+def cmd_check(a):
+    """Price check: is your bookmaker's price above our fair price?"""
+    out = pd.read_csv(REPORTS / "picks.csv") if (REPORTS / "picks.csv").exists() else None
+    if out is None:
+        raise SystemExit("Run `python -m footy picks` first.")
+    m = out[out.match.str.contains(a.home, case=False) & out.match.str.contains(a.away, case=False)]
+    if m.empty:
+        raise SystemExit("Match not found in reports/picks.csv")
+    r = m.iloc[0]
+    fair = [float(x) for x in r["fair H/D/A"].split(" / ")]
+    for k, f, o in zip("HDA", fair, (a.h, a.d, a.a)):
+        edge = o / f - 1
+        flag = "VALUE" if edge >= a.min_edge else ""
+        print(f"{k}: your odds {o:.2f}  fair {f:.2f}  edge {edge:+.1%} {flag}")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="footy")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("download").set_defaults(fn=cmd_download)
+    sub.add_parser("backtest").set_defaults(fn=cmd_backtest)
+    pk = sub.add_parser("picks")
+    pk.add_argument("--bankroll", type=float, default=1000.0)
+    pk.add_argument("--min-edge", type=float, default=0.03)
+    pk.set_defaults(fn=cmd_picks)
+    ck = sub.add_parser("check")
+    for n in ("home", "away"):
+        ck.add_argument(n)
+    for n in ("h", "d", "a"):
+        ck.add_argument(n, type=float)
+    ck.add_argument("--min-edge", type=float, default=0.03)
+    ck.set_defaults(fn=cmd_check)
+    a = p.parse_args(argv)
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

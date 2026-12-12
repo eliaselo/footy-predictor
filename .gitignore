@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+data/raw/
+data/fixtures.csv
+data/oos_predictions.csv
+reports/picks.csv

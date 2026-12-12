@@ -1,0 +1,75 @@
+# footy: football match prediction and value finder (personal use)
+
+Predicts 1X2 and over/under 2.5 probabilities for the top 5 European leagues
+(Premier League, La Liga, Bundesliga, Serie A, Ligue 1), compares them with
+bookmaker odds, and flags bets where the price is higher than the fair price.
+
+Everything is tested walk-forward: each prediction only uses matches played
+before it, so the backtest numbers are what you would actually have seen.
+
+## Quick start
+
+```bash
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m footy download      # ~10 seasons of results + odds + upcoming fixtures (football-data.co.uk)
+python -m footy backtest      # ~30 s, writes reports/backtest.md and trains the blend weights
+python -m footy picks         # this week's predictions and value picks -> reports/picks.csv
+python -m footy check Arsenal Bournemouth 1.75 4.30 5.50   # compare YOUR bookie's H/D/A odds with fair odds
+```
+
+Run `download` then `picks` before each round. Run `backtest` again every few weeks.
+Options: `picks --bankroll 5000 --min-edge 0.05`.
+
+## How it works
+
+| Piece | File | What it does |
+|---|---|---|
+| Data | `footy/data.py` | football-data.co.uk CSVs: results, opening and closing odds (Pinnacle, else Betfair exchange, else average), Bet365 and best price |
+| Fair odds | `footy/odds.py` | Shin's method removes the bookmaker margin (better than simple normalising for favourite-longshot bias) |
+| Dixon-Coles | `footy/dixon_coles.py` | Poisson goals model with attack/defence ratings, home advantage, low-score correction, exponential time decay (half-life about a year), ridge shrinkage |
+| Elo | `footy/elo.py` | Goal-difference Elo, season-to-season regression, promoted teams start below average |
+| Blend + calibration | `footy/blend.py` | Multinomial logistic regression on log-probabilities (a log-linear pool). Trained only on earlier seasons' out-of-sample predictions |
+| Backtest | `footy/backtest.py` | Weekly refits, log loss / Brier / RPS, value-bet simulation with quarter Kelly (max 2% stake), ROI with bootstrap CI, closing line value (CLV) |
+
+## Honest results (Aug 2019 to Dec 2026, 13,115 matches)
+
+Full table: [reports/backtest.md](reports/backtest.md).
+
+**Accuracy** (lower is better):
+
+| | log loss | RPS |
+|---|---|---|
+| Elo only | 0.992 | 0.202 |
+| Dixon-Coles | 0.991 | 0.202 |
+| Our model (DC + Elo blend) | 0.989 | 0.202 |
+| Bookmaker opening odds | **0.972** | **0.196** |
+| Model + market blend | 0.973 | 0.196 |
+| Bookmaker closing odds | 0.970 | 0.196 |
+
+**What this means**
+
+1. The statistical model on its own is clearly less accurate than the betting
+   market. Betting it blind at Bet365 prices lost about 11% of stakes, with
+   a 95% interval that stays well below zero. Do not bet the raw model.
+2. Blending model and market gives probabilities as good as the market, but
+   not better. At Bet365 prices the blend still lost slightly (about -1%).
+3. The only strategy with positive closing line value was taking **the best
+   available price** when it beat the sharp market's fair price: +2.6% ROI and +1.1% CLV for the blend,
+   +3.4% ROI and +3.2% CLV for pure "sharp fair odds vs best price" line shopping.
+   The ROI intervals still include zero, and "best price across all books" is
+   optimistic (stale prices, limits, books you can't use).
+
+**Bottom line:** there is no proven edge from the model itself. The realistic
+edge comes from price shopping: finding a bookmaker (for example a local
+Kenyan one) whose price is above the fair price this tool calculates. Use
+`footy check` with your bookie's odds for that, keep stakes small, and log
+every bet with the closing odds. If your average CLV is positive after
+100-200 bets, you have an edge. If not, stop.
+
+## Next steps (from the research plan)
+
+- Over/under and Asian handicap value (Dixon-Coles already gives the score matrix)
+- xG-based ratings (Understat/FBref) instead of goals only
+- Lineup/injury adjustments close to kickoff
+- Add Kenyan bookmaker odds as the bet price and track a paper-trading log
