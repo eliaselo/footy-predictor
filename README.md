@@ -7,7 +7,38 @@ bookmaker odds, and flags bets where the price is higher than the fair price.
 Everything is tested walk-forward: each prediction only uses matches played
 before it, so the backtest numbers are what you would actually have seen.
 
-## Quick start
+## Dashboard (easiest way to use it)
+
+A simple app in your web browser that works on your phone. No typing commands.
+
+**Start it:** double-click `start-dashboard.bat` (Windows) or `start-dashboard.command` (Mac).
+The first time it installs everything, which takes a few minutes. Or from a terminal: `python -m footy app`.
+
+It opens in your browser and prints two addresses:
+
+```
+  Dashboard on this computer:  http://localhost:8000
+  On your phone (same Wi-Fi):  http://192.168.x.x:8000
+```
+
+Type the second one into your phone's browser (the phone must be on the same Wi-Fi). Keep the
+window on the computer open while you use it. If the phone can't connect, allow Python through the
+firewall when Windows asks.
+
+**Weekly routine**
+
+1. **Update** tab → *Update picks* (Friday or Saturday morning). First time about 1 to 2 minutes.
+2. **Picks** tab → value picks with our fair odds. Tap a match, type the odds your bookie
+   (SportPesa, Betika, ...) shows and tap *Check value*. Tap *Log paper bet* for any you would take.
+3. After the weekend (Monday or Tuesday): **My bets** → *Settle finished games*. You get average CLV,
+   % of bets that beat the closing price, simulated profit and a per-bookmaker table, plus a plain
+   verdict once you have 100+ bets.
+
+Paper bets go in `bets/paper_bets.csv`, the same log the `track` commands use. Settings (bankroll,
+minimum edge, usual bookmaker) are on the Update tab. `python -m footy app --local` keeps it off
+your Wi-Fi; `--port 8080` changes the port.
+
+## Quick start (command line)
 
 ```bash
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate

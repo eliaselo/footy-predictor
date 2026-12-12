@@ -59,7 +59,9 @@ def add(home: str, away: str, pick: str, odds: float, book: str = "", stake: flo
     if pick not in PICK_NAMES:
         raise SystemExit("pick must be H, D or A")
     p = _picks()
-    m = p[p.home.str.contains(home, case=False, regex=False) & p.away.str.contains(away, case=False, regex=False)]
+    m = p[(p.home.str.lower() == home.lower()) & (p.away.str.lower() == away.lower())]
+    if m.empty:
+        m = p[p.home.str.contains(home, case=False, regex=False) & p.away.str.contains(away, case=False, regex=False)]
     if len(m) != 1:
         raise SystemExit(f"Found {len(m)} matches for '{home}' v '{away}' in reports/picks.csv; be more specific.")
     r = m.iloc[0]
@@ -152,3 +154,29 @@ def report() -> pd.DataFrame:
     print(s.tail(10)[["date", "home", "away", "pick", "odds", "close_fair_odds", "clv", "score", "pnl"]]
           .round(3).to_string(index=False))
     return by_book
+
+
+def summary() -> dict:
+    """Tracker numbers for the dashboard: overall stats, per-bookmaker table, all bets (newest first)."""
+    log = _load()
+    for c in ("stake", "pnl", "clv", "odds", "model_fair_odds", "close_fair_odds"):
+        log[c] = pd.to_numeric(log[c], errors="coerce")
+    s = log[log.status == "settled"]
+    out = {"logged": len(log), "settled": len(s), "open": int((log.status == "open").sum()),
+           "bets": log.iloc[::-1].reset_index(drop=True), "by_book": pd.DataFrame(),
+           **dict.fromkeys(["staked", "profit", "roi", "avg_clv", "beat_close", "clv_lo", "clv_hi"], np.nan)}
+    if s.empty:
+        return out
+    staked = s.stake.sum()
+    clv = s.clv.dropna()
+    out.update({"staked": staked, "profit": s.pnl.sum(), "roi": s.pnl.sum() / staked if staked else np.nan,
+                "avg_clv": clv.mean() if len(clv) else np.nan,
+                "beat_close": (clv > 0).mean() if len(clv) else np.nan,
+                "win_rate": s.won.astype(str).isin(["1", "True", "1.0"]).mean()})
+    if len(clv) >= 2:
+        se = clv.std(ddof=1) / np.sqrt(len(clv))
+        out["clv_lo"], out["clv_hi"] = out["avg_clv"] - 1.96 * se, out["avg_clv"] + 1.96 * se
+    g = s.assign(book=s.book.fillna("").replace("", "unknown")).groupby("book")
+    out["by_book"] = pd.DataFrame({"bets": g.size(), "profit": g.pnl.sum(), "roi": g.pnl.sum() / g.stake.sum(),
+                                   "avg_clv": g.clv.mean()}).reset_index()
+    return out

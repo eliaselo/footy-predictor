@@ -6,6 +6,7 @@
   python -m footy check "Arsenal" "Chelsea" 2.10 3.40 3.60   # compare your bookie's odds to fair odds
   python -m footy track add Arsenal Bournemouth D 4.30 --book SportPesa   # paper-trade a pick
   python -m footy track settle && python -m footy track report            # after the games
+  python -m footy app                 # all of the above in a phone-friendly dashboard
 """
 from __future__ import annotations
 
@@ -76,7 +77,8 @@ def cmd_backtest(a):
     print(text)
 
 
-def cmd_picks(a):
+def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03) -> pd.DataFrame:
+    """Predict upcoming fixtures, save reports/picks.csv and return the table."""
     from .predict import predict_fixtures
     if not bt.OOS_PATH.exists():
         raise SystemExit("Run `python -m footy backtest` first (it trains the blend weights).")
@@ -86,7 +88,7 @@ def cmd_picks(a):
     fx = fx[fx.date >= pd.Timestamp.today().normalize()]
     if fx.empty:
         raise SystemExit("No upcoming fixtures for the top-5 leagues in fixtures.csv. Run download again later.")
-    out = predict_fixtures(results, fx, oos, bankroll=a.bankroll, min_edge=a.min_edge)
+    out = predict_fixtures(results, fx, oos, bankroll=bankroll, min_edge=min_edge)
     view = pd.DataFrame({
         "date": out.date.dt.strftime("%a %d %b"),
         "league": out.league.map(LEAGUES),
@@ -101,11 +103,16 @@ def cmd_picks(a):
                            columns=lambda c: c.replace("model", "blend"))).to_numpy()],
         "pick": out.pick, "odds": out.best_odds, "edge": (100 * out.edge).round(1), "stake": out.stake,
     })
-    print(view.to_string(index=False))
     REPORTS.mkdir(exist_ok=True)
     view.to_csv(REPORTS / "picks.csv", index=False)
-    print(f"\nSaved reports/picks.csv. Value picks: {(out.pick != '').sum()}. 'odds' is the best price across "
-          "the books football-data tracks; check your own bookie's price is at least the fair price before betting.")
+    return view
+
+
+def cmd_picks(a):
+    view = make_picks(a.bankroll, a.min_edge)
+    print(view.to_string(index=False))
+    print(f"\nSaved reports/picks.csv. Value picks: {(view.pick.fillna('') != '').sum()}. 'odds' is the best price "
+          "across the books football-data tracks; check your own bookie's price is at least the fair price before betting.")
 
 
 def cmd_check(a):
@@ -139,6 +146,11 @@ def cmd_track(a):
         tracker.report()
 
 
+def cmd_app(a):
+    from .web import serve
+    serve(port=a.port, phone=not a.local, open_browser=not a.no_browser)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="footy")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -164,6 +176,11 @@ def main(argv=None):
     tr.add_argument("--book")
     tr.add_argument("--stake", type=float)
     tr.set_defaults(fn=cmd_track)
+    ap = sub.add_parser("app", help="phone-friendly dashboard in your browser")
+    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--local", action="store_true", help="only this computer, not your phone")
+    ap.add_argument("--no-browser", action="store_true")
+    ap.set_defaults(fn=cmd_app)
     a = p.parse_args(argv)
     a.fn(a)
 
