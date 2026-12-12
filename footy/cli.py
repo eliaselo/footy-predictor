@@ -138,7 +138,7 @@ def cmd_track(a):
             raise SystemExit('usage: footy track add HOME AWAY PICK(H/D/A) ODDS [--book NAME] [--stake N]')
         tracker.add(a.args[0], a.args[1], a.args[2], float(a.args[3]), book=a.book or "", stake=a.stake or 1.0)
     elif a.action == "add-picks":
-        n = tracker.add_picks(book=a.book or "best price", stake=a.stake)
+        n = tracker.add_picks(book=a.book or "best price", stake=a.stake, min_date=a.from_date)
         print(f"Logged {n} pick(s).")
     elif a.action == "settle":
         tracker.settle()
@@ -175,6 +175,7 @@ def main(argv=None):
     tr.add_argument("args", nargs="*")
     tr.add_argument("--book")
     tr.add_argument("--stake", type=float)
+    tr.add_argument("--from-date", help="add-picks: only matches on or after this day (YYYY-MM-DD)")
     tr.set_defaults(fn=cmd_track)
     ap = sub.add_parser("app", help="phone-friendly dashboard in your browser")
     ap.add_argument("--port", type=int, default=8000)

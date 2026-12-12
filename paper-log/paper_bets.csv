@@ -1,0 +1,11 @@
+logged_at,date,league,home,away,pick,odds,book,stake,model_fair_odds,status,score,won,pnl,close_odds,close_fair_odds,clv
+2026-12-12 20:19,2026-12-13,Bundesliga,Hoffenheim,Bayern Munich,H,4.1,best price,14.17,3.49,open,,,,,,
+2026-12-12 20:19,2026-12-13,Premier League,Arsenal,Bournemouth,D,4.25,best price,4.23,4.03,open,,,,,,
+2026-12-12 20:19,2026-12-13,Premier League,Brighton,Everton,D,4.1,best price,4.13,3.9,open,,,,,,
+2026-12-12 20:19,2026-12-13,Premier League,Sunderland,Nott'm Forest,A,2.15,best price,6.75,2.09,open,,,,,,
+2026-12-12 20:19,2026-12-14,Premier League,Hull,Tottenham,A,1.78,best price,20.0,1.64,open,,,,,,
+2026-12-12 20:19,2026-12-13,Ligue 1,Lyon,Marseille,D,3.75,best price,6.18,3.51,open,,,,,,
+2026-12-12 20:19,2026-12-13,Serie A,Lazio,Roma,A,2.08,best price,6.99,2.02,open,,,,,,
+2026-12-12 20:19,2026-12-13,Serie A,Parma,Fiorentina,A,1.58,best price,20.0,1.5,open,,,,,,
+2026-12-12 20:19,2026-12-13,La Liga,La Coruna,Ath Bilbao,A,2.25,best price,7.02,2.17,open,,,,,,
+2026-12-12 20:19,2026-12-14,La Liga,Espanol,Celta,D,3.25,best price,4.36,3.13,open,,,,,,

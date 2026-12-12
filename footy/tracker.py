@@ -79,10 +79,14 @@ def add(home: str, away: str, pick: str, odds: float, book: str = "", stake: flo
     return row
 
 
-def add_picks(book: str = "best price", stake: float | None = None) -> int:
-    """Log every value pick from the latest picks run at its listed best odds."""
+def add_picks(book: str = "best price", stake: float | None = None, min_date: str | None = None) -> int:
+    """Log every value pick from the latest picks run at its listed best odds.
+
+    min_date (YYYY-MM-DD) skips matches before that day, so games that may have kicked off are never logged."""
     p = _picks()
     p = p[p.pick.isin(list("HDA"))]
+    if min_date:
+        p = p[[_year_date(d) >= min_date for d in p.date]]
     n = 0
     for _, r in p.iterrows():
         try:
