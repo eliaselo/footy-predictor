@@ -21,11 +21,13 @@ import pandas as pd
 from flask import Flask, redirect, render_template_string, request, url_for
 
 from . import backtest as bt
+from . import kenya_odds as ko
 from . import tracker
 from .data import download
 
 SETTINGS = tracker.ROOT / "bets" / "settings.json"
-DEFAULTS = {"bankroll": 1000.0, "min_edge": 0.03, "book": "SportPesa"}
+DEFAULTS = {"bankroll": 1000.0, "min_edge": 0.03, "book": "SportPesa", "oddspapi_key": "",
+            "auto_books": list(ko.DEFAULT_BOOKS)}
 BOOKS = ["SportPesa", "Betika", "Odibets", "Mozzart", "Betway", "SportyBet", "22Bet", "1xBet", "Other"]
 OUTCOMES = {"H": "Home win", "D": "Draw", "A": "Away win"}
 
@@ -132,6 +134,25 @@ def job_update_picks():
     from .cli import make_picks
     view = make_picks(s["bankroll"], s["min_edge"])
     print(f"Done: {len(view)} matches, {(view.pick.fillna('') != '').sum()} value picks.")
+    if s.get("oddspapi_key"):
+        print("\nGetting bookmaker odds...")
+        _fetch_odds(force=False)
+
+
+def _fetch_odds(force: bool):
+    s = settings()
+    p = load_picks()
+    if p is None:
+        raise SystemExit("Update picks first.")
+    try:
+        ko.refresh(s.get("oddspapi_key", ""), p[["match", "home", "away", "league"]].to_dict("records"),
+                   s.get("auto_books"), force=force)
+    except ko.OddsError as e:
+        print(f"Bookmaker odds not updated: {e}\nYou can still type odds by hand on each match.")
+
+
+def job_odds():
+    _fetch_odds(force=True)
 
 
 def job_settle():
@@ -150,7 +171,7 @@ def job_retrain():
 
 
 JOBS = {"picks": ("Update picks", job_update_picks), "settle": ("Settle finished games", job_settle),
-        "retrain": ("Retrain model", job_retrain)}
+        "retrain": ("Retrain model", job_retrain), "odds": ("Get bookmaker odds", job_odds)}
 
 
 # ---------------------------------------------------------------- pages
@@ -221,6 +242,7 @@ matches. The first time takes 1 to 2 minutes.</p>
 {% else %}
 <div class="row mute small" style="margin-bottom:8px"><span>Updated {{ updated }}</span>
 <span>{{ n_value }} value pick{{'s' if n_value != 1}} · {{ picks|length }} matches</span></div>
+{% if odds_note %}<div class="mute small" style="margin:-4px 0 8px">{{ odds_note }}</div>{% endif %}
 <div class="card small mute">Fair odds = our price with no bookmaker margin. Only bet when <b>your</b> bookie pays
 <b>more</b> than the fair odds. Tap a match to check your bookie's odds and log a paper bet.</div>
 <div class="row" style="gap:6px;margin-bottom:10px">
@@ -237,6 +259,9 @@ matches. The first time takes 1 to 2 minutes.</p>
 <div>Home {{ r['H%']|int }}%<b>{{ '%.2f'|format(r.fair_H) }}</b></div>
 <div>Draw {{ r['D%']|int }}%<b>{{ '%.2f'|format(r.fair_D) }}</b></div>
 <div>Away {{ r['A%']|int }}%<b>{{ '%.2f'|format(r.fair_A) }}</b></div></div>
+{% if r.bk %}<div class="three small" style="margin-top:4px">{% for k in 'HDA' %}{% set b = r.bk.get(k) %}
+<div style="background:none;padding:0" class="{{ 'pos' if b and b.value }}">{% if b %}{{ b.book }} <b style="display:inline;font-size:14px">{{ '%.2f'|format(b.price) }}</b>{% else %}–{% endif %}</div>{% endfor %}</div>
+{% for v in r.bk_value %}<div style="margin-top:6px"><span class="badge value">VALUE at {{ v.book }}: {{ outcomes[v.k] }} @ {{ '%.2f'|format(v.price) }} ({{ '%+.0f'|format(v.edge*100) }}%)</span></div>{% endfor %}{% endif %}
 {% if r.pick %}<div class="small mute" style="margin-top:6px">Edge {{ r.edge }}% at the best price we track.
 Check your bookie pays at least {{ '%.2f'|format(r['fair_' ~ r.pick]) }}.</div>{% endif %}
 </div></a>{% endfor %}{% endfor %}
@@ -249,12 +274,33 @@ def home():
     p = load_picks()
     only_value = request.args.get("value") == "1"
     groups, n_value = [], 0
+    store, min_edge = ko.load(), settings()["min_edge"]
     if p is not None:
-        n_value = int((p.pick != "").sum())
-        q = p[p.pick != ""] if only_value else p
+        p["bk"] = [book_view(m, r, store, min_edge) for m, r in zip(p.match, p.to_dict("records"))]
+        p["bk_value"] = [[v for v in b.values() if v["value"]] for b in p.bk]
+        has_value = (p.pick != "") | p.bk_value.map(bool)
+        n_value = int(has_value.sum())
+        q = p[has_value] if only_value else p
         groups = [(d, g.to_dict("records")) for d, g in q.groupby("date", sort=False)]
     return page(PICKS_TPL, "picks", picks=p, groups=groups, n_value=n_value, only_value=only_value,
-                updated=picks_updated(), outcomes=OUTCOMES)
+                updated=picks_updated(), outcomes=OUTCOMES, odds_note=odds_note(store))
+
+
+def book_view(match: str, r: dict, store: dict, min_edge: float) -> dict:
+    """Best automatic bookmaker price per outcome, with its edge over our fair odds."""
+    out = {}
+    for k, (book, price) in ko.best_prices(match, store).items():
+        edge = price / r[f"fair_{k}"] - 1
+        out[k] = {"k": k, "book": book, "price": price, "edge": edge, "value": edge >= min_edge}
+    return out
+
+
+def odds_note(store: dict) -> str:
+    h = ko.age_hours(store)
+    if h is None:
+        return ""
+    when = f"{h*60:.0f} min" if h < 1 else f"{h:.0f} h" if h < 48 else f"{h/24:.0f} days"
+    return f"Bookmaker odds from {when} ago" + (" (old: refresh on the Update tab)" if h > 12 else "")
 
 
 MATCH_TPL = """
@@ -262,9 +308,18 @@ MATCH_TPL = """
 <div class="card" style="margin-top:8px"><div class="mute small">{{ r.league }} · {{ r.date }}</div>
 <div class="teams">{{ r.home }} v {{ r.away }}</div>
 <div class="small mute">Expected goals {{ r.xG }} · Over 2.5 goals {{ r['O2.5%']|int }}%</div></div>
+{% if auto %}<div class="card"><div class="row"><b>Bookmaker odds</b><span class="small mute">{{ odds_note|replace('Bookmaker odds from ', 'updated ') }}</span></div>
+<p class="small mute" style="margin:2px 0 6px">Green = pays more than our fair odds by {{ (min_edge*100)|round|int }}%+. Tap a price to log it as a paper bet.</p>
+<table><tr><th></th>{% for k in 'HDA' %}<th class="r">{{ outcomes[k] }}</th>{% endfor %}</tr>
+<tr><td class="mute">Fair</td>{% for k in 'HDA' %}<td class="r mute">{{ '%.2f'|format(r['fair_' ~ k]) }}</td>{% endfor %}</tr>
+{% for book, o in auto.items() %}<tr><td>{{ book }}</td>{% for k in 'HDA' %}<td class="r">{% if o.get(k) %}{% set e = o[k] / r['fair_' ~ k] - 1 %}
+<form method="post" action="/log" style="display:inline"><input type="hidden" name="m" value="{{ r.match }}">
+<input type="hidden" name="pick" value="{{ k }}"><input type="hidden" name="odds" value="{{ o[k] }}"><input type="hidden" name="book" value="{{ book }}">
+<button title="edge {{ '%+.1f'|format(e*100) }}%" class="{{ '' if e >= min_edge else 'ghost' }}" style="display:inline-block;width:auto;margin:2px 0;padding:6px 9px;font-size:14px{{ ';color:#6b736e;border-color:#c9cfca' if e < 0 }}">{{ '%.2f'|format(o[k]) }}</button></form>
+{% else %}<span class="mute">–</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}</table></div>{% endif %}
 <form method="get" action="/match"><input type="hidden" name="m" value="{{ r.match }}">
-<div class="card"><b>Your bookie's odds</b>
-<p class="small mute" style="margin:2px 0 6px">Type the 1X2 odds shown in your betting app. Leave blank any you don't have.</p>
+<div class="card"><b>{{ 'Other bookmaker' if auto else "Your bookie's odds" }}</b>
+<p class="small mute" style="margin:2px 0 6px">For a bookmaker not listed above, type the 1X2 odds you see. Leave blank any you don't have.</p>
 <label>Bookmaker</label><select name="book">{% for b in books %}<option {{'selected' if b==book}}>{{ b }}</option>{% endfor %}</select>
 <div class="three" style="margin-top:6px">
 {% for k in 'HDA' %}<div style="background:none;padding:0"><label>{{ outcomes[k] }}</label>
@@ -303,8 +358,9 @@ def match():
     checked = any(odds.values())
     if checked and book != s["book"]:
         save_settings(book=book)
+    store = ko.load()
     return page(MATCH_TPL, "picks", r=r, odds=odds, edge=edge, checked=checked, book=book, books=BOOKS,
-                outcomes=OUTCOMES, min_edge=s["min_edge"])
+                outcomes=OUTCOMES, min_edge=s["min_edge"], auto=ko.for_match(m, store), odds_note=odds_note(store))
 
 
 @app.post("/log")
@@ -397,18 +453,36 @@ UPDATE_TPL = """
 <form method="post" action="/run/picks"><button {{'disabled' if job.running}}>Update picks</button></form></div>
 <div class="card"><b>After the games</b><p class="small mute" style="margin:2px 0">Fills in scores and closing odds for your open paper bets.</p>
 <form method="post" action="/run/settle"><button {{'disabled' if job.running}}>Settle finished games</button></form></div>
+<div class="card"><b>Bookmaker odds</b><p class="small mute" style="margin:2px 0">Fetches 1X2 odds from
+{{ s.auto_books|join(', ') }} for this week's matches. Also runs after <i>Update picks</i>.
+{% if s.oddspapi_key %}Free requests used this month: {{ used }} of {{ cap }} (about {{ per }} per fetch).{% else %}
+<b>Needs a free OddsPapi key</b>: see Settings below.{% endif %}</p>
+{% if odds_errors %}<p class="small neg" style="margin:4px 0">Last fetch problems: {% for b, e in odds_errors.items() %}{{ b }}: {{ e }}. {% endfor %}</p>{% endif %}
+<form method="post" action="/run/odds"><button class="ghost" {{'disabled' if job.running or not s.oddspapi_key}}>Get bookmaker odds now</button></form></div>
 <div class="card"><b>Every few weeks</b><p class="small mute" style="margin:2px 0">Retrains the blend on all finished matches (about a minute).</p>
 <form method="post" action="/run/retrain"><button class="ghost" {{'disabled' if job.running}}>Retrain model</button></form></div>
 <form method="post" action="/settings"><div class="card"><b>Settings</b>
 <label>Bankroll (for suggested stakes)</label><input name="bankroll" inputmode="decimal" value="{{ '%g'|format(s.bankroll) }}">
 <label>Minimum edge to call it value (%)</label><input name="min_edge" inputmode="decimal" value="{{ '%g'|format(s.min_edge*100) }}">
 <label>Usual bookmaker</label><select name="book">{% for b in books %}<option {{'selected' if b==s.book}}>{{ b }}</option>{% endfor %}</select>
+<label>OddsPapi key (for automatic odds)</label><input name="oddspapi_key" autocomplete="off" value="{{ s.oddspapi_key }}"
+placeholder="paste your key here">
+<p class="small mute" style="margin:4px 0">Free: sign up at <a href="https://oddspapi.io" target="_blank" rel="noopener">oddspapi.io</a>,
+copy the API key from your account page and paste it here. The free plan gives 250 requests a month; the app uses
+about {{ per }} per fetch and never more than {{ cap }}.</p>
+<label>Bookmakers to fetch (each costs 1 request per fetch)</label>
+{% for b in auto_books %}<label style="display:flex;gap:8px;align-items:center;font-size:16px;color:var(--ink)">
+<input type="checkbox" name="auto_books" value="{{ b }}" style="width:auto" {{'checked' if b in s.auto_books}}> {{ b }}</label>{% endfor %}
+<p class="small mute" style="margin:4px 0">SportPesa isn't offered by any odds service, so type its odds by hand.</p>
 <button class="ghost">Save</button><p class="small mute">New settings apply the next time you update picks.</p></div></form>"""
 
 
 @app.route("/update")
 def update():
-    return page(UPDATE_TPL, "update", refresh=JOB.running, job=JOB, s=settings(), books=BOOKS)
+    s, store = settings(), ko.load()
+    return page(UPDATE_TPL, "update", refresh=JOB.running, job=JOB, s=s, books=BOOKS, auto_books=list(ko.BOOKS),
+                used=ko.requests_used(store), cap=ko.MONTHLY_CAP, per=1 + len(s.get("auto_books") or []),
+                odds_errors=store.get("errors") or {})
 
 
 @app.post("/run/<name>")
@@ -426,7 +500,9 @@ def save():
     bankroll = num(request.form.get("bankroll"), DEFAULTS["bankroll"])
     min_edge = num(request.form.get("min_edge"), DEFAULTS["min_edge"] * 100) / 100
     save_settings(bankroll=max(bankroll, 0.0), min_edge=min(max(min_edge, 0.0), 0.5),
-                  book=request.form.get("book") or DEFAULTS["book"])
+                  book=request.form.get("book") or DEFAULTS["book"],
+                  oddspapi_key=request.form.get("oddspapi_key", "").strip(),
+                  auto_books=[b for b in request.form.getlist("auto_books") if b in ko.BOOKS])
     return redirect(url_for("update", msg="Settings saved."))
 
 

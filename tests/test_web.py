@@ -38,7 +38,8 @@ def test_pages_check_log_settle(tmp_path, monkeypatch):
     assert b"Too early to judge" in page and b"Betika" in page and b"won" in page
     assert c.get("/update").status_code == 200
     c.post("/settings", data={"bankroll": "500", "min_edge": "5", "book": "Odibets"})
-    assert web.settings() == {"bankroll": 500.0, "min_edge": 0.05, "book": "Odibets"}
+    st = web.settings()
+    assert (st["bankroll"], st["min_edge"], st["book"], st["auto_books"]) == (500.0, 0.05, "Odibets", [])
 
 
 def test_no_picks_yet(tmp_path, monkeypatch):
