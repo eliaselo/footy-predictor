@@ -47,3 +47,13 @@ def test_no_picks_yet(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, "PICKS", tmp_path / "missing.csv")
     assert b"No picks yet" in c.get("/").data
     assert b"No paper bets yet" in c.get("/bets").data
+
+
+def test_dashboard_is_local_only_unless_phone_asked():
+    from unittest import mock
+    from footy import cli, web
+    for argv, host in ((["app", "--no-browser"], "127.0.0.1"),
+                       (["app", "--no-browser", "--phone"], "0.0.0.0")):
+        with mock.patch.object(web.app, "run") as run, mock.patch.object(web, "lan_ip", return_value=None):
+            cli.main(argv)
+        assert run.call_args.kwargs["host"] == host

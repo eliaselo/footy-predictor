@@ -14,16 +14,14 @@ A simple app in your web browser that works on your phone. No typing commands.
 **Start it:** double-click `start-dashboard.bat` (Windows) or `start-dashboard.command` (Mac).
 The first time it installs everything, which takes a few minutes. Or from a terminal: `python -m footy app`.
 
-It opens in your browser and prints two addresses:
+It opens in your browser at `http://localhost:8000`. Keep the window on the computer open while you use it.
 
-```
-  Dashboard on this computer:  http://localhost:8000
-  On your phone (same Wi-Fi):  http://192.168.x.x:8000
-```
-
-Type the second one into your phone's browser (the phone must be on the same Wi-Fi). Keep the
-window on the computer open while you use it. If the phone can't connect, allow Python through the
-firewall when Windows asks.
+By default only this computer can open it, because the Settings page shows your OddsPapi key and anyone
+on the same Wi-Fi could otherwise read it. To use it from your phone too, start it with
+`python -m footy app --phone` (or add `--phone` to the last-but-one line of the start-dashboard file). It
+then also prints an address like `http://192.168.x.x:8000` to type into your phone's browser (the phone
+must be on the same Wi-Fi; allow Python through the firewall if Windows asks). Only do this on a Wi-Fi
+you trust, such as your home network.
 
 **Weekly routine**
 
@@ -50,7 +48,7 @@ fetches odds, and *Get bookmaker odds now* refreshes them.
 - Odds are saved in `bets/kenya_odds.json`; the code is `footy/kenya_odds.py`.
 
 Paper bets go in `bets/paper_bets.csv`, the same log the `track` commands use. Settings (bankroll,
-minimum edge, usual bookmaker) are on the Update tab. `python -m footy app --local` keeps it off
+minimum edge, usual bookmaker) are on the Update tab. `python -m footy app --phone` opens it to
 your Wi-Fi; `--port 8080` changes the port.
 
 ## Quick start (command line)

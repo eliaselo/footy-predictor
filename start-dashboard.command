@@ -6,4 +6,5 @@ if [ ! -d .venv ]; then
   python3 -m venv .venv || { echo "Python 3 is not installed: https://www.python.org/downloads/"; read -r; exit 1; }
 fi
 .venv/bin/python -m pip install -q -r requirements.txt
+# Only this computer can open the dashboard. To use it from your phone on a trusted Wi-Fi, add --phone to the next line.
 .venv/bin/python -m footy app
