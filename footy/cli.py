@@ -161,7 +161,7 @@ def cmd_track(a):
 
 def cmd_app(a):
     from .web import serve
-    serve(port=a.port, phone=not a.local, open_browser=not a.no_browser)
+    serve(port=a.port, phone=a.phone and not a.local, open_browser=not a.no_browser)
 
 
 def main(argv=None):
@@ -191,7 +191,10 @@ def main(argv=None):
     tr.set_defaults(fn=cmd_track)
     ap = sub.add_parser("app", help="phone-friendly dashboard in your browser")
     ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--local", action="store_true", help="only this computer, not your phone")
+    ap.add_argument("--phone", action="store_true",
+                    help="also open it to phones on your Wi-Fi (anyone on that Wi-Fi can then see it, "
+                         "including your saved API key)")
+    ap.add_argument("--local", action="store_true", help="only this computer (the default)")
     ap.add_argument("--no-browser", action="store_true")
     ap.set_defaults(fn=cmd_app)
     a = p.parse_args(argv)

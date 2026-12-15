@@ -518,12 +518,14 @@ def lan_ip() -> str | None:
         return None
 
 
-def serve(port: int = 8000, phone: bool = True, open_browser: bool = True) -> None:
+def serve(port: int = 8000, phone: bool = False, open_browser: bool = True) -> None:
     host = "0.0.0.0" if phone else "127.0.0.1"
     print(f"\n  Dashboard on this computer:  http://localhost:{port}")
     ip = lan_ip() if phone else None
     if ip:
         print(f"  On your phone (same Wi-Fi):  http://{ip}:{port}")
+    if phone:
+        print("  Note: anyone on this Wi-Fi can open it too, including the Settings page with your API key.")
     print("  Leave this window open while you use it. Press Ctrl+C to stop.\n")
     if open_browser:
         threading.Timer(1.0, lambda: webbrowser.open(f"http://localhost:{port}")).start()
