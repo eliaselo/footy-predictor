@@ -22,7 +22,11 @@ from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import requests
+
+from .data import LEAGUES as DATA_LEAGUES
 
 ROOT = Path(__file__).resolve().parent.parent
 STORE = ROOT / "bets" / "kenya_odds.json"
@@ -31,6 +35,8 @@ SOCCER = 10
 MARKET_1X2, OUTCOMES_1X2 = "101", {"101": "H", "102": "D", "103": "A"}
 MONTHLY_CAP = 240           # free plan is 250/month; keep a little spare
 REFRESH_HOURS = 2           # reuse saved odds younger than this unless forced
+FIXTURE_MINUTES = 10        # reuse the match list this long within one update
+SHARP = "pinnacle"          # sharp book used for fair prices when football-data has no fixtures yet
 PAUSE = 0.6                 # seconds between calls (API asks for >= 0.5 s)
 
 # dashboard name -> OddsPapi slug
@@ -154,6 +160,23 @@ def tournament_ids(client: Client) -> dict[str, int]:
     return ids
 
 
+def upcoming(client: Client, ids: dict[str, int]) -> list[dict]:
+    """Our leagues' matches in the next 9 days. Kept for a few minutes so one update asks only once."""
+    now = datetime.now(timezone.utc)
+    saved = client.store.get("upcoming") or {}
+    if saved.get("at") and now - datetime.fromisoformat(saved["at"]) < timedelta(minutes=FIXTURE_MINUTES):
+        return saved["fixtures"]
+    by_id = {str(v): k for k, v in ids.items()}
+    keep = ("fixtureId", "tournamentId", "startTime", "participant1Name", "participant2Name")
+    fixtures = [{**{k: f.get(k) for k in keep}, "_league": by_id[str(f.get("tournamentId"))]}
+                for f in _items(client.get("fixtures", sportId=SOCCER, statusId=0, language="en",
+                                           **{"from": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                              "to": (now + timedelta(days=9)).strftime("%Y-%m-%dT%H:%M:%SZ")}))
+                if str(f.get("tournamentId")) in by_id and f.get("fixtureId")]
+    client.store["upcoming"] = {"at": now.isoformat(timespec="seconds"), "fixtures": fixtures}
+    return fixtures
+
+
 def one_x_two(book_odds: dict) -> dict[str, float] | None:
     """{'H': 2.1, 'D': 3.4, 'A': 3.5} from one bookmaker's entry, or None if not priced/suspended."""
     if not book_odds or book_odds.get("bookmakerIsActive") is False or book_odds.get("suspended"):
@@ -179,7 +202,7 @@ ALIASES = {
     "ath madrid": "atletico madrid", "ath bilbao": "athletic bilbao", "betis": "real betis",
     "sociedad": "real sociedad", "celta": "celta vigo", "espanol": "espanyol", "vallecano": "rayo vallecano",
     "la coruna": "deportivo la coruna", "sp gijon": "sporting gijon", "m'gladbach": "monchengladbach",
-    "ein frankfurt": "eintracht frankfurt", "fc koln": "koln", "bayern munich": "bayern munchen",
+    "ein frankfurt": "eintracht frankfurt", "fc koln": "koln", "1. fc cologne": "koln", "bayern munich": "bayern munchen",
     "paris sg": "paris saint germain", "st etienne": "saint etienne", "inter": "inter milan",
     "milan": "ac milan", "verona": "hellas verona", "west brom": "west bromwich", "qpr": "queens park rangers",
 }
@@ -222,6 +245,63 @@ def match_fixtures(picks: list[dict], fixtures: list[dict]) -> dict[str, str]:
     return out
 
 
+def map_teams(feed_names: set[str], our_names: set[str]) -> dict[str, str]:
+    """OddsPapi team name -> football-data name, one to one, most similar pairs first."""
+    pairs = sorted(((similarity(o, f), f, o) for f in feed_names for o in our_names), reverse=True)
+    out, used = {}, set()
+    for score, f, o in pairs:
+        if score < 0.6:
+            break
+        if f not in out and o not in used:
+            out[f] = o
+            used.add(o)
+    return out
+
+
+def league_fixtures(key: str, teams: dict[str, set[str]], session=None, log=print) -> pd.DataFrame:
+    """Upcoming league matches with sharp (Pinnacle) prices, shaped like data.load_fixtures().
+
+    Used when football-data.co.uk hasn't published the next round yet. teams: league code -> this
+    season's team names there. Matches without a sharp price or a known team are left out: the model
+    alone is clearly worse than the market, so a fair price without the market would show false value.
+    """
+    store = load()
+    client = Client(key, store, session)
+    codes = {name: code for code, name in DATA_LEAGUES.items()}
+    try:
+        ids = tournament_ids(client)
+        fixtures = upcoming(client, ids)
+        if not fixtures:
+            return pd.DataFrame()
+        sharp = {}
+        for f in _items(client.get("odds-by-tournaments", bookmaker=SHARP, language="en",
+                                   tournamentIds=",".join(sorted({str(f["tournamentId"]) for f in fixtures})))):
+            o = one_x_two((f.get("bookmakerOdds") or {}).get(SHARP))
+            if o and len(o) == 3:
+                sharp[str(f.get("fixtureId"))] = o
+    finally:
+        _save(store)
+    rows, skipped = [], []
+    for league in sorted({f["_league"] for f in fixtures}):
+        group = [f for f in fixtures if f["_league"] == league]
+        names = {n for f in group for n in (f["participant1Name"], f["participant2Name"]) if n}
+        known = map_teams(names, teams.get(codes[league], set()))
+        for f in group:
+            home, away = known.get(f["participant1Name"]), known.get(f["participant2Name"])
+            o = sharp.get(str(f["fixtureId"]))
+            if not (home and away and o):
+                skipped.append(f"{f['participant1Name']} v {f['participant2Name']}")
+                continue
+            start = pd.Timestamp(f["startTime"]).tz_convert("Europe/London")   # football-data uses UK dates
+            rows.append({"league": codes[league], "date": start.tz_localize(None).normalize(), "home": home,
+                         "away": away, **{f"open_{k}": o[k] for k in "HDA"},
+                         **{f"{c}_{k}": np.nan for c in ("close", "b365", "max") for k in "HDA"}})
+    log(f"Found {len(rows)} upcoming league matches on OddsPapi.")
+    if skipped:
+        log(f"Left out {len(skipped)} without a sharp price or a known team: {', '.join(skipped)}.")
+    return pd.DataFrame(rows).sort_values(["date", "league", "home"], ignore_index=True) if rows else pd.DataFrame()
+
+
 # ---------------------------------------------------------------- refresh
 
 def refresh(key: str, picks: list[dict], books: list[str] | None = None, force: bool = False,
@@ -247,13 +327,7 @@ def refresh(key: str, picks: list[dict], books: list[str] | None = None, force: 
         if not wanted:
             raise OddsError("None of this week's leagues could be found on OddsPapi.")
         now = datetime.now(timezone.utc)
-        fixtures = []
-        for f in _items(client.get("fixtures", sportId=SOCCER, statusId=0, language="en",
-                                   **{"from": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                                      "to": (now + timedelta(days=9)).strftime("%Y-%m-%dT%H:%M:%SZ")})):
-            lg = next((k for k, v in wanted.items() if str(f.get("tournamentId")) == str(v)), None)
-            if lg and f.get("fixtureId"):
-                fixtures.append({**f, "_league": lg})
+        fixtures = [f for f in upcoming(client, ids) if f["_league"] in wanted]
         link = match_fixtures(picks, fixtures)
         log(f"Found {len(link)} of {len(picks)} matches on OddsPapi.")
         by_fixture: dict[str, dict] = {}

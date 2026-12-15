@@ -77,8 +77,11 @@ def cmd_backtest(a):
     print(text)
 
 
-def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03) -> pd.DataFrame:
-    """Predict upcoming fixtures, save reports/picks.csv and return the table."""
+def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03, oddspapi_key: str = "") -> pd.DataFrame:
+    """Predict upcoming fixtures, save reports/picks.csv and return the table.
+
+    If football-data hasn't published the next round, the matches come from OddsPapi (needs a key).
+    """
     from .predict import predict_fixtures
     if not bt.OOS_PATH.exists():
         raise SystemExit("Run `python -m footy backtest` first (it trains the blend weights).")
@@ -86,8 +89,18 @@ def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03) -> pd.DataFrame
     results = load_results()
     fx = load_fixtures()
     fx = fx[fx.date >= pd.Timestamp.today().normalize()]
+    if fx.empty and oddspapi_key:
+        from . import kenya_odds as ko
+        print("The usual match list isn't out yet, so using OddsPapi's.")
+        now = results[results.season == results.season.max()]
+        teams = {lg: set(g.home) | set(g.away) for lg, g in now.groupby("league")}
+        try:
+            fx = ko.league_fixtures(oddspapi_key, teams)
+        except ko.OddsError as e:
+            raise SystemExit(f"Could not get the match list from OddsPapi: {e}")
     if fx.empty:
-        raise SystemExit("No upcoming fixtures for the top-5 leagues in fixtures.csv. Run download again later.")
+        raise SystemExit("No upcoming matches for the top-5 leagues are listed yet. Nothing is broken; "
+                         "try again later, usually by Friday.")
     out = predict_fixtures(results, fx, oos, bankroll=bankroll, min_edge=min_edge)
     view = pd.DataFrame({
         "date": out.date.dt.strftime("%a %d %b"),
