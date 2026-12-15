@@ -132,7 +132,7 @@ def job_update_picks():
         print("Training done.")
     print("\nPredicting upcoming matches...")
     from .cli import make_picks
-    view = make_picks(s["bankroll"], s["min_edge"])
+    view = make_picks(s["bankroll"], s["min_edge"], s.get("oddspapi_key", ""))
     print(f"Done: {len(view)} matches, {(view.pick.fillna('') != '').sum()} value picks.")
     if s.get("oddspapi_key"):
         print("\nGetting bookmaker odds...")

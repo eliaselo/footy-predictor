@@ -81,9 +81,9 @@ def test_refresh_matches_names_and_parses_shapes():
     # second refresh within REFRESH_HOURS reuses the saved odds: no new requests
     ko.refresh("KEY", PICKS, ["Betika", "Odibets"], session=sess, log=lambda *a: None)
     assert len(sess.calls) == 4
-    # forced refresh skips the tournament lookup (cached)
+    # forced refresh skips the tournament lookup and the minutes-old match list (cached)
     ko.refresh("KEY", PICKS, ["Betika"], force=True, session=sess, log=lambda *a: None)
-    assert [c[0] for c in sess.calls[4:]] == ["fixtures", "odds-by-tournaments"]
+    assert [c[0] for c in sess.calls[4:]] == ["odds-by-tournaments"]
 
 
 def test_one_book_failing_keeps_others():
@@ -113,7 +113,7 @@ def test_bad_key_message():
 
 @pytest.mark.parametrize("a,b", [("Man United", "Manchester United"), ("Nott'm Forest", "Nottingham Forest FC"),
                                  ("Ath Madrid", "Atlético Madrid"), ("M'gladbach", "Borussia Mönchengladbach"),
-                                 ("Paris SG", "Paris Saint-Germain"), ("Inter", "Inter Milan")])
+                                 ("Paris SG", "Paris Saint-Germain"), ("FC Koln", "1. FC Cologne"), ("Inter", "Inter Milan")])
 def test_name_similarity(a, b):
     assert ko.similarity(a, b) >= 0.75
 
@@ -130,3 +130,41 @@ def test_dashboard_shows_auto_odds_and_logs_in_one_tap(tmp_path, monkeypatch):
     assert (tracker._load().book == "Betika").all()
     upd = c.get("/update").data
     assert b"OddsPapi key" in upd and b"Get bookmaker odds now" in upd
+
+
+class FeedSession(FakeSession):
+    def get(self, url, params=None, timeout=None, headers=None):
+        path = url.rsplit("/", 1)[-1]
+        if path == "fixtures":
+            self.calls.append((path, dict(params)))
+            mk = lambda i, h, a, t="2026-12-19T23:30:00.000Z": {"fixtureId": i, "tournamentId": 17, "startTime": t,
+                                                               "participant1Name": h, "participant2Name": a}
+            return FakeResp([mk("id1", "Manchester City", "Arsenal FC"), mk("id2", "Manchester United", "Chelsea FC"),
+                             mk("id3", "Unknown Rovers", "Everton FC"),
+                             {"fixtureId": "cup", "tournamentId": 21, "participant1Name": "Arsenal FC"}])
+        if path == "odds-by-tournaments" and params["bookmaker"] == "pinnacle":
+            self.calls.append((path, dict(params)))
+            return FakeResp([{"fixtureId": "id1", "bookmakerOdds": {"pinnacle": _price(1.9, 3.8, 4.1)}},
+                             {"fixtureId": "id3", "bookmakerOdds": {"pinnacle": _price(1.9, 3.8, 4.1)}}])
+        return super().get(url, params, timeout, headers)
+
+
+def test_league_fixtures_use_our_names_and_need_a_sharp_price():
+    sess, logs = FeedSession(), []
+    teams = {"E0": {"Man City", "Man United", "Arsenal", "Chelsea", "Everton"}}
+    fx = ko.league_fixtures("KEY", teams, session=sess, log=logs.append)
+    # no sharp price (id2), unknown team (id3) and the cup game are all left out
+    assert fx[["league", "home", "away"]].values.tolist() == [["E0", "Man City", "Arsenal"]]
+    assert fx.loc[0, ["open_H", "open_D", "open_A"]].tolist() == [1.9, 3.8, 4.1]
+    assert str(fx.date[0].date()) == "2026-12-19" and fx.max_H.isna().all()
+    assert "Left out 2" in logs[-1]
+    # the odds fetch straight after reuses the match list
+    ko.refresh("KEY", PICKS[:1], ["Betika"], session=sess, log=lambda *a: None)
+    assert [c[0] for c in sess.calls].count("fixtures") == 1
+
+
+def test_map_teams_keeps_similar_names_apart():
+    m = ko.map_teams({"Manchester City", "Manchester United", "Inter Milano", "AC Milan"},
+                     {"Man City", "Man United", "Inter", "Milan"})
+    assert m == {"Manchester City": "Man City", "Manchester United": "Man United", "Inter Milano": "Inter",
+                 "AC Milan": "Milan"}

@@ -45,6 +45,9 @@ fetches odds, and *Get bookmaker odds now* refreshes them.
   than our fair odds. Open the match and tap any price to log it as a paper bet.
 - Free plan: 250 requests a month. A fetch costs 1 + one per bookmaker (5 with the default four), refetches within
   2 hours reuse the saved copy, and the app stops at 240 so you never run out mid-month.
+- If football-data.co.uk hasn't listed the next round yet (usually until Friday), *Update picks* takes the league
+  matches from OddsPapi instead, with Pinnacle's prices as the market side of our fair odds. That costs 1 extra
+  request. Matches without a Pinnacle price are left out, because the model alone isn't accurate enough.
 - If a bookmaker or the service fails, the others still show and you can always type odds by hand.
 - SportPesa and Ethiopian bookmakers aren't covered by any odds service, so type those by hand.
 - Odds are saved in `bets/kenya_odds.json`; the code is `footy/kenya_odds.py`.
