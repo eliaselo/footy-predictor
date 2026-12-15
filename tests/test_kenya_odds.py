@@ -67,19 +67,19 @@ def _store(tmp_path, monkeypatch):
 
 def test_refresh_matches_names_and_parses_shapes():
     sess = FakeSession()
-    out = ko.refresh("KEY", PICKS, ["Betika", "Odibets"], session=sess, log=lambda *a: None)
+    out = ko.refresh("KEY", PICKS, ["Betika", "Mozzart"], session=sess, log=lambda *a: None)
     assert out["matches"]["Arsenal v Chelsea"] == {"Betika": {"H": 2.15, "D": 3.3, "A": 3.9},
-                                                   "Odibets": {"H": 2.05, "D": 3.5, "A": 3.7}}
-    # inactive Odibets entry dropped, Betika kept
+                                                   "Mozzart": {"H": 2.05, "D": 3.5, "A": 3.7}}
+    # inactive Mozzart entry dropped, Betika kept
     assert out["matches"]["Man United v Nott'm Forest"] == {"Betika": {"H": 1.8, "D": 3.6, "A": 4.4}}
-    assert ko.best_prices("Arsenal v Chelsea") == {"H": ("Betika", 2.15), "D": ("Odibets", 3.5),
+    assert ko.best_prices("Arsenal v Chelsea") == {"H": ("Betika", 2.15), "D": ("Mozzart", 3.5),
                                                   "A": ("Betika", 3.9)}
     # 1 tournaments lookup + 1 fixtures + 2 books; Welsh league not confused with English
     assert [c[0] for c in sess.calls] == ["tournaments", "fixtures", "odds-by-tournaments", "odds-by-tournaments"]
     assert sess.calls[2][1]["tournamentIds"] == "17"
     assert ko.requests_used() == 4
     # second refresh within REFRESH_HOURS reuses the saved odds: no new requests
-    ko.refresh("KEY", PICKS, ["Betika", "Odibets"], session=sess, log=lambda *a: None)
+    ko.refresh("KEY", PICKS, ["Betika", "Mozzart"], session=sess, log=lambda *a: None)
     assert len(sess.calls) == 4
     # forced refresh skips the tournament lookup and the minutes-old match list (cached)
     ko.refresh("KEY", PICKS, ["Betika"], force=True, session=sess, log=lambda *a: None)
@@ -87,9 +87,9 @@ def test_refresh_matches_names_and_parses_shapes():
 
 
 def test_one_book_failing_keeps_others():
-    out = ko.refresh("KEY", PICKS, ["Betika", "Odibets"], session=FakeSession(fail_book="odibets"),
+    out = ko.refresh("KEY", PICKS, ["Betika", "Mozzart"], session=FakeSession(fail_book="mozzartbet"),
                      log=lambda *a: None)
-    assert "Odibets" in out["errors"] and out["matches"]["Arsenal v Chelsea"]["Betika"]["H"] == 2.15
+    assert "Mozzart" in out["errors"] and out["matches"]["Arsenal v Chelsea"]["Betika"]["H"] == 2.15
 
 
 def test_monthly_cap_and_missing_key(monkeypatch):
@@ -120,11 +120,11 @@ def test_name_similarity(a, b):
 
 def test_dashboard_shows_auto_odds_and_logs_in_one_tap(tmp_path, monkeypatch):
     c = _setup(tmp_path, monkeypatch)
-    ko.refresh("KEY", PICKS[:1], ["Betika", "Odibets"], session=FakeSession(), log=lambda *a: None)
+    ko.refresh("KEY", PICKS[:1], ["Betika", "Mozzart"], session=FakeSession(), log=lambda *a: None)
     home = c.get("/").data
     assert b"VALUE at Betika: Home win @ 2.15" in home
     page = c.get("/match?m=Arsenal%20v%20Chelsea").data
-    assert b"Bookmaker odds" in page and b"2.15" in page and b"Odibets" in page
+    assert b"Bookmaker odds" in page and b"2.15" in page and b"Mozzart" in page
     r = c.post("/log", data={"m": "Arsenal v Chelsea", "pick": "H", "odds": "2.15", "book": "Betika"})
     assert r.status_code == 302
     assert (tracker._load().book == "Betika").all()
@@ -168,3 +168,21 @@ def test_map_teams_keeps_similar_names_apart():
                      {"Man City", "Man United", "Inter", "Milan"})
     assert m == {"Manchester City": "Man City", "Manchester United": "Man United", "Inter Milano": "Inter",
                  "AC Milan": "Milan"}
+
+
+def test_book_without_games_is_not_an_error():
+    class Empty(FakeSession):
+        def get(self, url, params=None, timeout=None, headers=None):
+            if (params or {}).get("bookmaker") == "mozzartbet":
+                return FakeResp({"error": {"code": "FIXTURE_NOT_FOUND"}}, 404)
+            return super().get(url, params, timeout, headers)
+    logs = []
+    out = ko.refresh("KEY", PICKS, ["Betika", "Mozzart"], session=Empty(), log=logs.append)
+    assert out["errors"] == {} and "Betika" in out["matches"]["Arsenal v Chelsea"]
+    assert any("Mozzart: no prices" in x for x in logs)
+
+
+def test_saved_settings_drop_books_no_longer_offered(tmp_path, monkeypatch):
+    monkeypatch.setattr(web, "SETTINGS", tmp_path / "s.json")
+    (tmp_path / "s.json").write_text('{"auto_books": ["Betika", "Odibets"]}')
+    assert web.settings()["auto_books"] == ["Betika"]

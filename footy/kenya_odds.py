@@ -3,11 +3,11 @@
 Why an API and not the bookmakers' own sites: their sites have no public API and their terms forbid
 scraping. OddsPapi licenses the prices and has a free plan (250 requests a month, no card).
 
-Coverage: Betika, Odibets, Mozzart, SportyBet (+ Betway, 22Bet, 1xBet). SportPesa is not covered by
-any API we found, so SportPesa odds still have to be typed in by hand.
+Coverage: Betika, Mozzart, SportyBet (+ Betway, 22Bet, 1xBet). SportPesa is not covered by any API we
+found and OddsPapi no longer lists Odibets (checked Dec 2026), so type those odds in by hand.
 
 Budget: one refresh = 1 request for the fixture list + 1 per bookmaker (all five leagues in one call),
-so 5 requests with the default four books. Refreshes inside REFRESH_HOURS reuse the saved copy, and we
+so 4 requests with the default three books. Refreshes inside REFRESH_HOURS reuse the saved copy, and we
 stop at MONTHLY_CAP requests so the free plan never runs out mid-month.
 
 Saved in bets/kenya_odds.json: {"fetched_at", "matches": {"Arsenal v Chelsea": {"Betika": {"H":..}}}, ...}
@@ -40,9 +40,9 @@ SHARP = "pinnacle"          # sharp book used for fair prices when football-data
 PAUSE = 0.6                 # seconds between calls (API asks for >= 0.5 s)
 
 # dashboard name -> OddsPapi slug
-BOOKS = {"Betika": "betika", "Odibets": "odibets", "Mozzart": "mozzartbet", "SportyBet": "sportybet",
+BOOKS = {"Betika": "betika", "Mozzart": "mozzartbet", "SportyBet": "sportybet",
          "Betway": "betway", "22Bet": "22bet", "1xBet": "1xbet"}
-DEFAULT_BOOKS = ["Betika", "Odibets", "Mozzart", "SportyBet"]
+DEFAULT_BOOKS = ["Betika", "Mozzart", "SportyBet"]
 
 # our league name -> (OddsPapi category slug, tournament slugs it may use); IDs are looked up once and saved
 LEAGUES = {"Premier League": ("england", ["premier-league"]),
@@ -55,6 +55,10 @@ KNOWN_IDS = {"Premier League": 17, "La Liga": 8}   # from OddsPapi's docs, used 
 
 class OddsError(Exception):
     pass
+
+
+class NoGames(OddsError):
+    """The service works but this bookmaker has no prices for the matches asked about."""
 
 
 # ---------------------------------------------------------------- storage
@@ -116,6 +120,8 @@ class Client:
             raise OddsError("OddsPapi refused the API key. Check it on the Update tab.")
         if r.status_code == 429:
             raise OddsError("OddsPapi says the request limit is used up. Try again later.")
+        if r.status_code == 404 and "FIXTURE_NOT_FOUND" in r.text:
+            raise NoGames("no prices for these matches right now")
         if r.status_code >= 400:
             raise OddsError(f"OddsPapi error {r.status_code}: {r.text[:200]}")
         return r.json()
@@ -344,6 +350,8 @@ def refresh(key: str, picks: list[dict], books: list[str] | None = None, force: 
                         by_fixture.setdefault(str(f["fixtureId"]), {})[book] = o
                         n += 1
                 log(f"  {book}: {n} matches priced")
+            except NoGames as e:   # normal, not a fault: say so in the log only
+                log(f"  {book}: {e}")
             except OddsError as e:
                 errors[book] = str(e)
                 log(f"  {book}: failed ({e})")

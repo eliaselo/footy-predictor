@@ -41,6 +41,7 @@ def settings() -> dict:
     if SETTINGS.exists():
         with contextlib.suppress(Exception):
             s.update(json.loads(SETTINGS.read_text()))
+    s["auto_books"] = [b for b in s["auto_books"] or [] if b in ko.BOOKS]   # drop books no longer offered
     return s
 
 
@@ -473,7 +474,7 @@ about {{ per }} per fetch and never more than {{ cap }}.</p>
 <label>Bookmakers to fetch (each costs 1 request per fetch)</label>
 {% for b in auto_books %}<label style="display:flex;gap:8px;align-items:center;font-size:16px;color:var(--ink)">
 <input type="checkbox" name="auto_books" value="{{ b }}" style="width:auto" {{'checked' if b in s.auto_books}}> {{ b }}</label>{% endfor %}
-<p class="small mute" style="margin:4px 0">SportPesa isn't offered by any odds service, so type its odds by hand.</p>
+<p class="small mute" style="margin:4px 0">SportPesa and Odibets aren't offered by the odds service, so type their odds by hand.</p>
 <button class="ghost">Save</button><p class="small mute">New settings apply the next time you update picks.</p></div></form>"""
 
 
@@ -482,7 +483,7 @@ def update():
     s, store = settings(), ko.load()
     return page(UPDATE_TPL, "update", refresh=JOB.running, job=JOB, s=s, books=BOOKS, auto_books=list(ko.BOOKS),
                 used=ko.requests_used(store), cap=ko.MONTHLY_CAP, per=1 + len(s.get("auto_books") or []),
-                odds_errors=store.get("errors") or {})
+                odds_errors={b: e for b, e in (store.get("errors") or {}).items() if b in ko.BOOKS})
 
 
 @app.post("/run/<name>")
