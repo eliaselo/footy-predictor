@@ -13,10 +13,13 @@ from .odds import shin
 
 def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.DataFrame,
                      bankroll: float = 1000.0, min_edge: float = 0.03, kelly_mult: float = 0.25,
-                     max_stake: float = 0.02) -> pd.DataFrame:
+                     max_stake: float = 0.02, min_market_edge: float | None = 0.0) -> pd.DataFrame:
     """Fit on everything up to now, predict fixtures, return one row per fixture with any value pick.
 
     oos: out-of-sample backtest rows used to train the blenders (so blend weights are honest).
+    min_market_edge: a pick also needs the price to beat the sharp market's own fair odds by this much
+      (two sources must agree). In the walk-forward backtest this roughly doubled closing-line value per
+      bet in every season (see reports/review_2026-12-16.md). None switches the check off.
     """
     elo = Elo()
     for r in results.itertuples():
@@ -56,6 +59,8 @@ def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.Data
             p = r[f"blend_{k}"]
             o = r[f"max_{k}"]
             if np.isfinite(p) and np.isfinite(o) and o <= 8:
+                if min_market_edge is not None and not r[f"mkt_{k}"] * o - 1 >= min_market_edge:
+                    continue
                 edge = p * o - 1
                 if edge >= min_edge and (best is None or edge > best[1]):
                     best = (k, edge, p, o)

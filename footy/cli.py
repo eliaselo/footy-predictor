@@ -70,6 +70,11 @@ def cmd_backtest(a):
                 lines.append(f"| {label} | {price} | {e:.0%} | {s['bets']} | {s['roi']:+.1%} | "
                              f"{s['roi_95ci'][0]:+.1%} to {s['roi_95ci'][1]:+.1%} | {s['avg_clv']:+.1%} | "
                              f"{s['pct_beat_close']:.0%} |")
+                if pre == "market_blend" and price == "max":
+                    sa = bt.bet_summary(bt.simulate_bets(ev, pre, price, min_edge=e, min_market_edge=0.0), n_boot=500)
+                    lines.append(f"| {label}, sharp market must agree (live picks) | {price} | {e:.0%} | {sa['bets']} | "
+                                 f"{sa['roi']:+.1%} | {sa['roi_95ci'][0]:+.1%} to {sa['roi_95ci'][1]:+.1%} | "
+                                 f"{sa['avg_clv']:+.1%} | {sa['pct_beat_close']:.0%} |")
                 if pre == "market_blend" and price == "max" and e == 0.02:
                     bt.simulate_bets(ev, pre, price, min_edge=e).to_csv(REPORTS / "backtest_bets.csv", index=False)
     text = "\n".join(lines) + "\n"
