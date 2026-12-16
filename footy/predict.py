@@ -74,5 +74,11 @@ def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.Data
     return fx
 
 
+def is_value(price: float, fair: float, sharp_fair: float, min_edge: float, min_market_edge: float = 0.0) -> bool:
+    """The live-pick rule for any bookmaker's price: it beats our fair odds by min_edge AND the sharp market's
+    own fair odds by min_market_edge. A missing sharp price (NaN) counts as not confirmed."""
+    return bool(price / fair - 1 >= min_edge and price / sharp_fair - 1 >= min_market_edge)
+
+
 def fair_odds_for(p: np.ndarray) -> np.ndarray:
     return 1 / np.clip(p, 1e-9, 1)
