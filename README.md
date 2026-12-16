@@ -39,8 +39,9 @@ The app can fetch 1X2 odds from Betika, Mozzart and SportyBet (also Betway, 22Be
 API key, then paste it under **Update → Settings → OddsPapi key** and tap *Save*. After that, *Update picks* also
 fetches odds, and *Get bookmaker odds now* refreshes them.
 
-- Each match card shows the best price per outcome and a green **VALUE at Betika** badge when a book pays more
-  than our fair odds. Open the match and tap any price to log it as a paper bet.
+- Each match card shows the best price per outcome and a green **VALUE at Betika** badge when a book pays at
+  least your minimum edge above our fair odds and also beats the sharp market's own fair odds (the same two-source
+  rule the picks use). Open the match and tap any price to log it as a paper bet.
 - Free plan: 250 requests a month. A fetch costs 1 + one per bookmaker (4 with the default three), refetches within
   2 hours reuse the saved copy, and the app stops at 240 so you never run out mid-month.
 - If football-data.co.uk hasn't listed the next round yet (usually until Friday), *Update picks* takes the league

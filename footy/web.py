@@ -24,6 +24,7 @@ from . import backtest as bt
 from . import kenya_odds as ko
 from . import tracker
 from .data import download
+from .predict import is_value
 
 SETTINGS = tracker.ROOT / "bets" / "settings.json"
 DEFAULTS = {"bankroll": 1000.0, "min_edge": 0.03, "book": "SportPesa", "oddspapi_key": "",
@@ -60,6 +61,10 @@ def load_picks() -> pd.DataFrame | None:
     p["pick"] = p["pick"].fillna("")
     fair = p["fair H/D/A"].str.split(" / ", expand=True).astype(float)
     p["fair_H"], p["fair_D"], p["fair_A"] = fair[0], fair[1], fair[2]
+    # Picks saved before this column existed have no sharp price, so nothing turns green until the next update.
+    sharp = (p["sharp H/D/A"].str.split(" / ", expand=True).astype(float) if "sharp H/D/A" in p
+             else pd.DataFrame(np.nan, index=p.index, columns=range(3)))
+    p["sharp_H"], p["sharp_D"], p["sharp_A"] = sharp[0], sharp[1], sharp[2]
     return p
 
 
@@ -292,7 +297,8 @@ def book_view(match: str, r: dict, store: dict, min_edge: float) -> dict:
     out = {}
     for k, (book, price) in ko.best_prices(match, store).items():
         edge = price / r[f"fair_{k}"] - 1
-        out[k] = {"k": k, "book": book, "price": price, "edge": edge, "value": edge >= min_edge}
+        out[k] = {"k": k, "book": book, "price": price, "edge": edge,
+                  "value": is_value(price, r[f"fair_{k}"], r[f"sharp_{k}"], min_edge)}
     return out
 
 
@@ -310,13 +316,13 @@ MATCH_TPL = """
 <div class="teams">{{ r.home }} v {{ r.away }}</div>
 <div class="small mute">Expected goals {{ r.xG }} · Over 2.5 goals {{ r['O2.5%']|int }}%</div></div>
 {% if auto %}<div class="card"><div class="row"><b>Bookmaker odds</b><span class="small mute">{{ odds_note|replace('Bookmaker odds from ', 'updated ') }}</span></div>
-<p class="small mute" style="margin:2px 0 6px">Green = pays more than our fair odds by {{ (min_edge*100)|round|int }}%+. Tap a price to log it as a paper bet.</p>
+<p class="small mute" style="margin:2px 0 6px">Green = pays more than our fair odds by {{ (min_edge*100)|round|int }}%+ and the sharp market agrees. Tap a price to log it as a paper bet.</p>
 <table><tr><th></th>{% for k in 'HDA' %}<th class="r">{{ outcomes[k] }}</th>{% endfor %}</tr>
 <tr><td class="mute">Fair</td>{% for k in 'HDA' %}<td class="r mute">{{ '%.2f'|format(r['fair_' ~ k]) }}</td>{% endfor %}</tr>
 {% for book, o in auto.items() %}<tr><td>{{ book }}</td>{% for k in 'HDA' %}<td class="r">{% if o.get(k) %}{% set e = o[k] / r['fair_' ~ k] - 1 %}
 <form method="post" action="/log" style="display:inline"><input type="hidden" name="m" value="{{ r.match }}">
 <input type="hidden" name="pick" value="{{ k }}"><input type="hidden" name="odds" value="{{ o[k] }}"><input type="hidden" name="book" value="{{ book }}">
-<button title="edge {{ '%+.1f'|format(e*100) }}%" class="{{ '' if e >= min_edge else 'ghost' }}" style="display:inline-block;width:auto;margin:2px 0;padding:6px 9px;font-size:14px{{ ';color:#6b736e;border-color:#c9cfca' if e < 0 }}">{{ '%.2f'|format(o[k]) }}</button></form>
+<button title="edge {{ '%+.1f'|format(e*100) }}%" class="{{ '' if is_value(o[k], r['fair_' ~ k], r['sharp_' ~ k], min_edge) else 'ghost' }}" style="display:inline-block;width:auto;margin:2px 0;padding:6px 9px;font-size:14px{{ ';color:#6b736e;border-color:#c9cfca' if e < 0 }}">{{ '%.2f'|format(o[k]) }}</button></form>
 {% else %}<span class="mute">–</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}</table></div>{% endif %}
 <form method="get" action="/match"><input type="hidden" name="m" value="{{ r.match }}">
 <div class="card"><b>{{ 'Other bookmaker' if auto else "Your bookie's odds" }}</b>
@@ -332,14 +338,15 @@ MATCH_TPL = """
 <div><b>{{ outcomes[k] }}</b> @ {{ '%.2f'|format(odds[k]) }}<br>
 <span class="small mute">fair {{ '%.2f'|format(r['fair_' ~ k]) }} · edge {{ '%+.1f'|format(edge[k]*100) }}%</span></div>
 <div style="text-align:right">
-{% if edge[k] >= min_edge %}<span class="badge value">VALUE</span>{% elif edge[k] >= 0 %}<span class="badge warn">thin</span>
+{% if value[k] %}<span class="badge value">VALUE</span>{% elif edge[k] >= min_edge %}<span class="badge warn">not confirmed by sharp market</span>{% elif edge[k] >= 0 %}<span class="badge warn">thin</span>
 {% else %}<span class="badge bad">no value</span>{% endif %}
 <form method="post" action="/log"><input type="hidden" name="m" value="{{ r.match }}">
 <input type="hidden" name="pick" value="{{ k }}"><input type="hidden" name="odds" value="{{ odds[k] }}">
 <input type="hidden" name="book" value="{{ book }}">
-<button class="{{'' if edge[k] >= min_edge else 'ghost'}}" style="padding:8px 12px;font-size:14px;width:auto">Log paper bet</button></form>
+<button class="{{'' if value[k] else 'ghost'}}" style="padding:8px 12px;font-size:14px;width:auto">Log paper bet</button></form>
 </div></div>{% endif %}{% endfor %}
-<p class="small mute">Value means your odds beat our fair odds by at least {{ (min_edge*100)|round|int }}%.
+<p class="small mute">Value means your odds beat our fair odds by at least {{ (min_edge*100)|round|int }}%
+and also beat the sharp market's own fair odds.
 Paper bets cost nothing: they record the odds you <i>could</i> get, so we can measure whether you beat the closing price.</p>
 </div>{% endif %}"""
 
@@ -356,11 +363,12 @@ def match():
     odds = {k: (num(request.args.get(k)) if request.args.get(k) else None) for k in "HDA"}
     odds = {k: (v if v and v > 1 else None) for k, v in odds.items()}
     edge = {k: (odds[k] / r[f"fair_{k}"] - 1 if odds[k] else None) for k in "HDA"}
+    value = {k: bool(odds[k]) and is_value(odds[k], r[f"fair_{k}"], r[f"sharp_{k}"], s["min_edge"]) for k in "HDA"}
     checked = any(odds.values())
     if checked and book != s["book"]:
         save_settings(book=book)
     store = ko.load()
-    return page(MATCH_TPL, "picks", r=r, odds=odds, edge=edge, checked=checked, book=book, books=BOOKS,
+    return page(MATCH_TPL, "picks", r=r, odds=odds, edge=edge, value=value, is_value=is_value, checked=checked, book=book, books=BOOKS,
                 outcomes=OUTCOMES, min_edge=s["min_edge"], auto=ko.for_match(m, store), odds_note=odds_note(store))
 
 

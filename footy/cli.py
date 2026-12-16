@@ -119,6 +119,7 @@ def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03, oddspapi_key: s
         "fair H/D/A": [" / ".join(f"{1/p:.2f}" for p in r) for r in
                        out[["blend_H", "blend_D", "blend_A"]].fillna(out[["model_H", "model_D", "model_A"]].rename(
                            columns=lambda c: c.replace("model", "blend"))).to_numpy()],
+        "sharp H/D/A": [" / ".join(f"{1/p:.3f}" for p in r) for r in out[["mkt_H", "mkt_D", "mkt_A"]].to_numpy()],
         "pick": out.pick, "odds": out.best_odds, "edge": (100 * out.edge).round(1), "stake": out.stake,
     })
     REPORTS.mkdir(exist_ok=True)
@@ -134,7 +135,8 @@ def cmd_picks(a):
 
 
 def cmd_check(a):
-    """Price check: is your bookmaker's price above our fair price?"""
+    """Price check: is your bookmaker's price above our fair price, and does the sharp market agree?"""
+    from .predict import is_value
     out = pd.read_csv(REPORTS / "picks.csv") if (REPORTS / "picks.csv").exists() else None
     if out is None:
         raise SystemExit("Run `python -m footy picks` first.")
@@ -143,9 +145,11 @@ def cmd_check(a):
         raise SystemExit("Match not found in reports/picks.csv")
     r = m.iloc[0]
     fair = [float(x) for x in r["fair H/D/A"].split(" / ")]
-    for k, f, o in zip("HDA", fair, (a.h, a.d, a.a)):
+    sharp = [float(x) for x in str(r.get("sharp H/D/A", "nan / nan / nan")).split(" / ")]
+    for k, f, s, o in zip("HDA", fair, sharp, (a.h, a.d, a.a)):
         edge = o / f - 1
-        flag = "VALUE" if edge >= a.min_edge else ""
+        flag = ("VALUE" if is_value(o, f, s, a.min_edge) else
+                "not confirmed by the sharp market" if edge >= a.min_edge else "")
         print(f"{k}: your odds {o:.2f}  fair {f:.2f}  edge {edge:+.1%} {flag}")
 
 
