@@ -14,16 +14,14 @@ A simple app in your web browser that works on your phone. No typing commands.
 **Start it:** double-click `start-dashboard.bat` (Windows) or `start-dashboard.command` (Mac).
 The first time it installs everything, which takes a few minutes. Or from a terminal: `python -m footy app`.
 
-It opens in your browser and prints two addresses:
+It opens in your browser at `http://localhost:8000`. Keep the window on the computer open while you use it.
 
-```
-  Dashboard on this computer:  http://localhost:8000
-  On your phone (same Wi-Fi):  http://192.168.x.x:8000
-```
-
-Type the second one into your phone's browser (the phone must be on the same Wi-Fi). Keep the
-window on the computer open while you use it. If the phone can't connect, allow Python through the
-firewall when Windows asks.
+By default only this computer can open it, because the Settings page shows your OddsPapi key and anyone
+on the same Wi-Fi could otherwise read it. To use it from your phone too, start it with
+`python -m footy app --phone` (or add `--phone` to the last-but-one line of the start-dashboard file). It
+then also prints an address like `http://192.168.x.x:8000` to type into your phone's browser (the phone
+must be on the same Wi-Fi; allow Python through the firewall if Windows asks). Only do this on a Wi-Fi
+you trust, such as your home network.
 
 **Weekly routine**
 
@@ -34,8 +32,27 @@ firewall when Windows asks.
    % of bets that beat the closing price, simulated profit and a per-bookmaker table, plus a plain
    verdict once you have 100+ bets.
 
+**Automatic bookmaker odds (optional, free)**
+
+The app can fetch 1X2 odds from Betika, Mozzart and SportyBet (also Betway, 22Bet, 1xBet) through
+[OddsPapi](https://oddspapi.io), so you don't type them. One-time setup: sign up free at oddspapi.io, copy your
+API key, then paste it under **Update → Settings → OddsPapi key** and tap *Save*. After that, *Update picks* also
+fetches odds, and *Get bookmaker odds now* refreshes them.
+
+- Each match card shows the best price per outcome and a green **VALUE at Betika** badge when a book pays at
+  least your minimum edge above our fair odds and also beats the sharp market's own fair odds (the same two-source
+  rule the picks use). Open the match and tap any price to log it as a paper bet.
+- Free plan: 250 requests a month. A fetch costs 1 + one per bookmaker (4 with the default three), refetches within
+  2 hours reuse the saved copy, and the app stops at 240 so you never run out mid-month.
+- If football-data.co.uk hasn't listed the next round yet (usually until Friday), *Update picks* takes the league
+  matches from OddsPapi instead, with Pinnacle's prices as the market side of our fair odds. That costs 1 extra
+  request. Matches without a Pinnacle price are left out, because the model alone isn't accurate enough.
+- If a bookmaker or the service fails, the others still show and you can always type odds by hand.
+- SportPesa, Odibets and Ethiopian bookmakers aren't covered by any odds service, so type those by hand.
+- Odds are saved in `bets/kenya_odds.json`; the code is `footy/kenya_odds.py`.
+
 Paper bets go in `bets/paper_bets.csv`, the same log the `track` commands use. Settings (bankroll,
-minimum edge, usual bookmaker) are on the Update tab. `python -m footy app --local` keeps it off
+minimum edge, usual bookmaker) are on the Update tab. `python -m footy app --phone` opens it to
 your Wi-Fi; `--port 8080` changes the port.
 
 ## Quick start (command line)

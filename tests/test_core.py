@@ -36,3 +36,18 @@ def test_metrics_perfect_and_uniform():
     uni = np.full((3, 3), 1 / 3)
     assert abs(log_loss(uni, y) - np.log(3)) < 1e-9
     assert rps(np.eye(3), y) == 0
+
+
+def test_simulate_bets_needs_sharp_market_to_agree():
+    from footy.backtest import simulate_bets
+    row = {"date": pd.Timestamp("2026-01-01"), "league": "E0", "season": "2526", "home": "A", "away": "B",
+           "result": 0, "close_H": 0.5, "close_D": 0.25, "close_A": 0.25,
+           # model likes H (0.55 * 2.0 = +10% edge), but the sharp market's fair H is 0.52 -> +4% at 2.0
+           "m_H": 0.55, "m_D": 0.2, "m_A": 0.25, "mkt_H": 0.52, "mkt_D": 0.23, "mkt_A": 0.25,
+           "max_H": 2.0, "max_D": 3.0, "max_A": 3.5}
+    ev = pd.DataFrame([row])
+    assert len(simulate_bets(ev, "m", "max", min_edge=0.03)) == 1
+    assert len(simulate_bets(ev, "m", "max", min_edge=0.03, min_market_edge=0.0)) == 1
+    ev.loc[0, "mkt_H"] = 0.45  # sharp market says 2.0 is a poor price for H: no bet
+    assert simulate_bets(ev, "m", "max", min_edge=0.03, min_market_edge=0.0).empty
+    assert len(simulate_bets(ev, "m", "max", min_edge=0.03)) == 1

@@ -85,11 +85,13 @@ def kelly_fraction(p: float, odds: float) -> float:
 
 
 def simulate_bets(ev: pd.DataFrame, prob_prefix: str, price: str = "b365", min_edge: float = 0.03,
-                  kelly_mult: float = 0.25, max_stake: float = 0.02, max_odds: float = 8.0) -> pd.DataFrame:
+                  kelly_mult: float = 0.25, max_stake: float = 0.02, max_odds: float = 8.0,
+                  min_market_edge: float | None = None) -> pd.DataFrame:
     """Value bets: back outcome k when p_model * price - 1 >= min_edge.
 
     Stake = kelly_mult * Kelly fraction, capped at max_stake, as a fraction of a fixed 100-unit bankroll
     (non-compounding so results are easy to read). At most one bet per match (the biggest edge).
+    min_market_edge: if set, the price must also beat the sharp opening fair odds (mkt_k) by this much.
     """
     bets = []
     for idx, r in ev.iterrows():
@@ -98,6 +100,8 @@ def simulate_bets(ev: pd.DataFrame, prob_prefix: str, price: str = "b365", min_e
             p = r[f"{prob_prefix}_{k}"]
             o = r[f"{price}_{k}"]
             if not (np.isfinite(o) and np.isfinite(p)) or o > max_odds:
+                continue
+            if min_market_edge is not None and not r[f"mkt_{k}"] * o - 1 >= min_market_edge:
                 continue
             edge = p * o - 1
             if edge >= min_edge and (best is None or edge > best[2]):

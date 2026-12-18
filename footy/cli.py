@@ -70,6 +70,11 @@ def cmd_backtest(a):
                 lines.append(f"| {label} | {price} | {e:.0%} | {s['bets']} | {s['roi']:+.1%} | "
                              f"{s['roi_95ci'][0]:+.1%} to {s['roi_95ci'][1]:+.1%} | {s['avg_clv']:+.1%} | "
                              f"{s['pct_beat_close']:.0%} |")
+                if pre == "market_blend" and price == "max":
+                    sa = bt.bet_summary(bt.simulate_bets(ev, pre, price, min_edge=e, min_market_edge=0.0), n_boot=500)
+                    lines.append(f"| {label}, sharp market must agree (live picks) | {price} | {e:.0%} | {sa['bets']} | "
+                                 f"{sa['roi']:+.1%} | {sa['roi_95ci'][0]:+.1%} to {sa['roi_95ci'][1]:+.1%} | "
+                                 f"{sa['avg_clv']:+.1%} | {sa['pct_beat_close']:.0%} |")
                 if pre == "market_blend" and price == "max" and e == 0.02:
                     bt.simulate_bets(ev, pre, price, min_edge=e).to_csv(REPORTS / "backtest_bets.csv", index=False)
     text = "\n".join(lines) + "\n"
@@ -77,8 +82,11 @@ def cmd_backtest(a):
     print(text)
 
 
-def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03) -> pd.DataFrame:
-    """Predict upcoming fixtures, save reports/picks.csv and return the table."""
+def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03, oddspapi_key: str = "") -> pd.DataFrame:
+    """Predict upcoming fixtures, save reports/picks.csv and return the table.
+
+    If football-data hasn't published the next round, the matches come from OddsPapi (needs a key).
+    """
     from .predict import predict_fixtures
     if not bt.OOS_PATH.exists():
         raise SystemExit("Run `python -m footy backtest` first (it trains the blend weights).")
@@ -86,8 +94,18 @@ def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03) -> pd.DataFrame
     results = load_results()
     fx = load_fixtures()
     fx = fx[fx.date >= pd.Timestamp.today().normalize()]
+    if fx.empty and oddspapi_key:
+        from . import kenya_odds as ko
+        print("The usual match list isn't out yet, so using OddsPapi's.")
+        now = results[results.season == results.season.max()]
+        teams = {lg: set(g.home) | set(g.away) for lg, g in now.groupby("league")}
+        try:
+            fx = ko.league_fixtures(oddspapi_key, teams)
+        except ko.OddsError as e:
+            raise SystemExit(f"Could not get the match list from OddsPapi: {e}")
     if fx.empty:
-        raise SystemExit("No upcoming fixtures for the top-5 leagues in fixtures.csv. Run download again later.")
+        raise SystemExit("No upcoming matches for the top-5 leagues are listed yet. Nothing is broken; "
+                         "try again later, usually by Friday.")
     out = predict_fixtures(results, fx, oos, bankroll=bankroll, min_edge=min_edge)
     view = pd.DataFrame({
         "date": out.date.dt.strftime("%a %d %b"),
@@ -101,6 +119,7 @@ def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03) -> pd.DataFrame
         "fair H/D/A": [" / ".join(f"{1/p:.2f}" for p in r) for r in
                        out[["blend_H", "blend_D", "blend_A"]].fillna(out[["model_H", "model_D", "model_A"]].rename(
                            columns=lambda c: c.replace("model", "blend"))).to_numpy()],
+        "sharp H/D/A": [" / ".join(f"{1/p:.3f}" for p in r) for r in out[["mkt_H", "mkt_D", "mkt_A"]].to_numpy()],
         "pick": out.pick, "odds": out.best_odds, "edge": (100 * out.edge).round(1), "stake": out.stake,
     })
     REPORTS.mkdir(exist_ok=True)
@@ -116,7 +135,8 @@ def cmd_picks(a):
 
 
 def cmd_check(a):
-    """Price check: is your bookmaker's price above our fair price?"""
+    """Price check: is your bookmaker's price above our fair price, and does the sharp market agree?"""
+    from .predict import is_value
     out = pd.read_csv(REPORTS / "picks.csv") if (REPORTS / "picks.csv").exists() else None
     if out is None:
         raise SystemExit("Run `python -m footy picks` first.")
@@ -125,9 +145,11 @@ def cmd_check(a):
         raise SystemExit("Match not found in reports/picks.csv")
     r = m.iloc[0]
     fair = [float(x) for x in r["fair H/D/A"].split(" / ")]
-    for k, f, o in zip("HDA", fair, (a.h, a.d, a.a)):
+    sharp = [float(x) for x in str(r.get("sharp H/D/A", "nan / nan / nan")).split(" / ")]
+    for k, f, s, o in zip("HDA", fair, sharp, (a.h, a.d, a.a)):
         edge = o / f - 1
-        flag = "VALUE" if edge >= a.min_edge else ""
+        flag = ("VALUE" if is_value(o, f, s, a.min_edge) else
+                "not confirmed by the sharp market" if edge >= a.min_edge else "")
         print(f"{k}: your odds {o:.2f}  fair {f:.2f}  edge {edge:+.1%} {flag}")
 
 
@@ -148,7 +170,7 @@ def cmd_track(a):
 
 def cmd_app(a):
     from .web import serve
-    serve(port=a.port, phone=not a.local, open_browser=not a.no_browser)
+    serve(port=a.port, phone=a.phone and not a.local, open_browser=not a.no_browser)
 
 
 def main(argv=None):
@@ -179,7 +201,10 @@ def main(argv=None):
     tr.set_defaults(fn=cmd_track)
     ap = sub.add_parser("app", help="phone-friendly dashboard in your browser")
     ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--local", action="store_true", help="only this computer, not your phone")
+    ap.add_argument("--phone", action="store_true",
+                    help="also open it to phones on your Wi-Fi (anyone on that Wi-Fi can then see it, "
+                         "including your saved API key)")
+    ap.add_argument("--local", action="store_true", help="only this computer (the default)")
     ap.add_argument("--no-browser", action="store_true")
     ap.set_defaults(fn=cmd_app)
     a = p.parse_args(argv)
