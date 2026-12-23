@@ -9,6 +9,6 @@ logged_at,date,league,home,away,pick,odds,book,stake,model_fair_odds,status,scor
 2026-12-12 20:19,2026-12-13,Serie A,Parma,Fiorentina,A,1.58,best price,20.0,1.5,settled,1-0,False,-20.0,1.75,1.7503039659288944,-0.0972996515142518
 2026-12-12 20:19,2026-12-13,La Liga,La Coruna,Ath Bilbao,A,2.25,best price,7.02,2.17,settled,1-1,False,-7.02,2.22,2.2356184957813117,0.006432897314916142
 2026-12-12 20:19,2026-12-14,La Liga,Espanol,Celta,D,3.25,best price,4.36,3.13,settled,1-1,True,9.81,3.3,3.315661662132892,-0.01980348685235067
-2026-12-18 14:49,2026-12-20,Premier League,Arsenal,Man United,A,8.0,best price,2.28,7.52,open,,,,,,
-2026-12-18 14:49,2026-12-18,Serie A,Lecce,Inter,A,1.32,best price,20.0,1.27,open,,,,,,
-2026-12-18 14:49,2026-12-20,Serie A,Venezia,Monza,D,3.5,best price,5.83,3.31,open,,,,,,
+2026-12-18 14:49,2026-12-20,Premier League,Arsenal,Man United,A,8.0,best price,2.28,7.52,settled,3-2,False,-2.28,7.6,7.687402210971144,0.040663644291010215
+2026-12-18 14:49,2026-12-18,Serie A,Lecce,Inter,A,1.32,best price,20.0,1.27,settled,1-5,True,6.400000000000001,1.29,1.2974357041466318,0.017391455916661025
+2026-12-18 14:49,2026-12-20,Serie A,Venezia,Monza,D,3.5,best price,5.83,3.31,settled,1-2,False,-5.83,3.4,3.4344141170669342,0.019096672881451227
