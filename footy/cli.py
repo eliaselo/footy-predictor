@@ -173,6 +173,11 @@ def cmd_app(a):
     serve(port=a.port, phone=a.phone and not a.local, open_browser=not a.no_browser)
 
 
+def cmd_export_web(a):
+    from .export_web import export
+    export(a.log)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="footy")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -206,6 +211,9 @@ def main(argv=None):
     ap.add_argument("--local", action="store_true", help="only this computer (the default)")
     ap.add_argument("--no-browser", action="store_true")
     ap.set_defaults(fn=cmd_app)
+    ew = sub.add_parser("export-web", help="write webpage/data.json for the shareable web page")
+    ew.add_argument("--log", help="practice-bet CSV to show as the track record")
+    ew.set_defaults(fn=cmd_export_web)
     a = p.parse_args(argv)
     a.fn(a)
 

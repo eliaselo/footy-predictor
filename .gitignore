@@ -6,3 +6,4 @@ data/fixtures.csv
 data/oos_predictions.csv
 reports/picks.csv
 bets/
+webpage/data.json
