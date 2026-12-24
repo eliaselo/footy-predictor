@@ -55,6 +55,13 @@ Paper bets go in `bets/paper_bets.csv`, the same log the `track` commands use. S
 minimum edge, usual bookmaker) are on the Update tab. `python -m footy app --phone` opens it to
 your Wi-Fi; `--port 8080` changes the port.
 
+## Web page version (open it on any computer)
+
+`webpage/index.html` is a practice-only page with the same fair odds, odds check and practice bets, plus the track
+record. It needs no install. `python -m footy download && python -m footy export-web --log paper-log/paper_bets.csv`
+writes its numbers to `webpage/data.json` (run `backtest` once first), then both files are published together. It
+never reads the settings file, so the OddsPapi key can't end up in it.
+
 ## Quick start (command line)
 
 ```bash
