@@ -6,21 +6,29 @@ import pandas as pd
 
 from . import dixon_coles as dc
 from .backtest import kelly_fraction
-from .blend import Blender
+from .blend import make_blender
+from .data import load_feeders
 from .elo import Elo
 from .odds import shin
+from .ratings import LeagueRatings, predict as predict_ratings, with_feeders
 
 
 def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.DataFrame,
                      bankroll: float = 1000.0, min_edge: float = 0.03, kelly_mult: float = 0.25,
-                     max_stake: float = 0.02, min_market_edge: float | None = 0.0) -> pd.DataFrame:
+                     max_stake: float = 0.02, min_market_edge: float | None = 0.0,
+                     feeders: pd.DataFrame | None = None) -> pd.DataFrame:
     """Fit on everything up to now, predict fixtures, return one row per fixture with any value pick.
 
+    feeders: second-division results (loaded from disk if not given), used to rate promoted teams.
     oos: out-of-sample backtest rows used to train the blenders (so blend weights are honest).
     min_market_edge: a pick also needs the price to beat the sharp market's own fair odds by this much
       (two sources must agree). In the walk-forward backtest this roughly doubled closing-line value per
       bet in every season (see reports/review_2026-12-16.md). None switches the check off.
     """
+    if "sh_H" not in oos.columns:
+        raise SystemExit("The prediction model was upgraded. Retrain it first: tap 'Retrain model' on the Update page, "
+                         "or run `python -m footy backtest`.")
+    pool = with_feeders(results, load_feeders() if feeders is None else feeders)
     elo = Elo()
     for r in results.itertuples():
         elo.update(r.home, r.away, r.hg, r.ag, r.season)
@@ -30,10 +38,12 @@ def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.Data
     rows = []
     for lg, g in fx.groupby("league"):
         params = dc.fit(results[results.league == lg], as_of=g.date.min())
+        extra = LeagueRatings(pool, lg).fit(g.date.min())
         for idx, r in g.iterrows():
             for t in (r.home, r.away):
                 elo._maybe_regress(t, current_season)
-            rows.append({"idx": idx, **dc.predict(params, r.home, r.away), "elo_diff": elo.diff(r.home, r.away)})
+            rows.append({"idx": idx, **dc.predict(params, r.home, r.away), **predict_ratings(extra, r.home, r.away),
+                         "elo_diff": elo.diff(r.home, r.away)})
     fx = fx.join(pd.DataFrame(rows).set_index("idx"))
 
     fair = shin(fx[[f"open_{k}" for k in "HDA"]].to_numpy())
@@ -41,8 +51,8 @@ def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.Data
         fx[f"mkt_{k}"] = fair[:, i]
 
     train = oos.dropna(subset=[f"mkt_{k}" for k in "HDA"])
-    model = Blender("model").fit(train)
-    blend = Blender("market_blend").fit(train)
+    model = make_blender("model").fit(train)
+    blend = make_blender("market_blend").fit(train)
     pm = model.predict(fx)
     has_mkt = fx[[f"mkt_{k}" for k in "HDA"]].notna().all(axis=1).to_numpy()
     pb = np.full_like(pm, np.nan)

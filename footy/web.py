@@ -130,8 +130,8 @@ def job_update_picks():
     s = settings()
     print("Downloading latest results, odds and fixtures...")
     download()
-    if not bt.OOS_PATH.exists():
-        print("\nFirst run: training the model on past seasons (about 1 minute)...")
+    if not bt.oos_ready():
+        print("\nFirst run or model upgrade: training on past seasons (a few minutes)...")
         from .cli import cmd_backtest
         with contextlib.redirect_stdout(io.StringIO()):
             cmd_backtest(type("A", (), {"ensemble": False})())
@@ -170,7 +170,7 @@ def job_settle():
 
 def job_retrain():
     from .cli import cmd_backtest
-    print("Retraining on all past seasons (about 1 minute)...")
+    print("Retraining on all past seasons (a few minutes)...")
     with contextlib.redirect_stdout(io.StringIO()):
         cmd_backtest(type("A", (), {"ensemble": False})())
     print("Done. Now tap 'Update picks'.")

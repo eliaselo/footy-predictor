@@ -38,7 +38,7 @@ def cmd_backtest(a):
     df = load_results()
     print(f"{len(df)} matches, seasons {df.season.min()}-{df.season.max()}, leagues {sorted(df.league.unique())}")
     oos = bt.build_oos(df)
-    kinds = ("elo", "model", "market_blend")
+    kinds = ("elo", "model_v1", "blend_v1", "model", "market_blend")
     if a.ensemble:
         from .ensemble import build_features, fill_missing
         print("Building ensemble features (bivariate Poisson, negative binomial, Weibull, Massey, Colley, pi, form)."
@@ -57,10 +57,11 @@ def cmd_backtest(a):
              "## Betting simulation (quarter Kelly, max 2% stake, one bet per match, odds <= 8)\n",
              "| strategy | price | min edge | bets | ROI | ROI 95% CI | avg CLV | beat close |",
              "|---|---|---|---|---|---|---|---|"]
-    strategies = [("model", "Model v1 only (DC+Elo)"), ("market_blend", "Model v1 + market blend"),
+    strategies = [("model_v1", "Model v1 only (DC+Elo)"), ("model", "Model v3 only (goals + shots + Elo)"),
+                  ("blend_v1", "Model v1 + market blend (old app)"), ("market_blend", "Market nudged by v3 (app)"),
                   ("mkt", "Sharp fair odds only (line shopping)")]
     if a.ensemble:
-        strategies[2:2] = [("ensemble", "Model v2 only (full ensemble)"), ("ensemble_market", "Model v2 + market")]
+        strategies[4:4] = [("ensemble", "Model v2 only (full ensemble)"), ("ensemble_market", "Model v2 + market")]
     for pre, label in strategies:
         for price in ("b365", "max"):
             for e in (0.02, 0.05):
@@ -70,7 +71,7 @@ def cmd_backtest(a):
                 lines.append(f"| {label} | {price} | {e:.0%} | {s['bets']} | {s['roi']:+.1%} | "
                              f"{s['roi_95ci'][0]:+.1%} to {s['roi_95ci'][1]:+.1%} | {s['avg_clv']:+.1%} | "
                              f"{s['pct_beat_close']:.0%} |")
-                if pre == "market_blend" and price == "max":
+                if pre in ("market_blend", "blend_v1") and price == "max":
                     sa = bt.bet_summary(bt.simulate_bets(ev, pre, price, min_edge=e, min_market_edge=0.0), n_boot=500)
                     lines.append(f"| {label}, sharp market must agree (live picks) | {price} | {e:.0%} | {sa['bets']} | "
                                  f"{sa['roi']:+.1%} | {sa['roi_95ci'][0]:+.1%} to {sa['roi_95ci'][1]:+.1%} | "
@@ -88,8 +89,8 @@ def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03, oddspapi_key: s
     If football-data hasn't published the next round, the matches come from OddsPapi (needs a key).
     """
     from .predict import predict_fixtures
-    if not bt.OOS_PATH.exists():
-        raise SystemExit("Run `python -m footy backtest` first (it trains the blend weights).")
+    if not bt.oos_ready():
+        raise SystemExit("Run `python -m footy backtest` first (it trains the model).")
     oos = pd.read_csv(bt.OOS_PATH, parse_dates=["date"])
     results = load_results()
     fx = load_fixtures()
