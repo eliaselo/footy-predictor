@@ -5,34 +5,47 @@ import numpy as np
 import pandas as pd
 
 from . import dixon_coles as dc
-from .blend import Blender
-from .data import DATA_DIR
+from .blend import make_blender
+from .data import DATA_DIR, load_feeders
 from .elo import pre_match_diffs
+from .ratings import LeagueRatings, predict as predict_ratings, with_feeders
 from .metrics import brier, log_loss, rps
 from .odds import shin
 
 OOS_PATH = DATA_DIR / "oos_predictions.csv"
 
 
-def dc_walk_forward(df: pd.DataFrame, warmup_seasons: int = 1, **dc_kw) -> pd.DataFrame:
-    """Refit Dixon-Coles once per league per week on data before that week; predict that week."""
+def oos_ready() -> bool:
+    """True if the saved training file exists and has the columns the current model needs."""
+    return OOS_PATH.exists() and {"gs_H", "sh_H"} <= set(pd.read_csv(OOS_PATH, nrows=0).columns)
+
+
+def dc_walk_forward(df: pd.DataFrame, pool: pd.DataFrame, warmup_seasons: int = 1, **dc_kw) -> pd.DataFrame:
+    """Refit every rating once per league per week on data before that week; predict that week.
+
+    df: the matches to predict. pool: df plus second divisions, for the goals and shots ratings.
+    """
     seasons = sorted(df.season.unique())
     start = df[df.season == seasons[warmup_seasons]].date.min()
     rows = []
     for lg, g in df.groupby("league"):
         g = g[g.date >= start]
+        ratings = LeagueRatings(pool, lg)
         weeks = g.date.dt.to_period("W-MON")
         for _, wk in g.groupby(weeks):
             params = dc.fit(df[df.league == lg], as_of=wk.date.min(), **dc_kw)
+            extra = ratings.fit(wk.date.min())
             for idx, r in wk.iterrows():
-                rows.append({"idx": idx, **dc.predict(params, r.home, r.away)})
+                rows.append({"idx": idx, **dc.predict(params, r.home, r.away), **predict_ratings(extra, r.home, r.away)})
     return pd.DataFrame(rows).set_index("idx")
 
 
-def build_oos(df: pd.DataFrame, **dc_kw) -> pd.DataFrame:
+def build_oos(df: pd.DataFrame, feeders: pd.DataFrame | None = None, **dc_kw) -> pd.DataFrame:
+    """feeders: second-division results (loaded from disk if not given)."""
+    pool = with_feeders(df, load_feeders() if feeders is None else feeders)
     df = df.copy()
-    df["elo_diff"] = pre_match_diffs(df)
-    preds = dc_walk_forward(df, **dc_kw)
+    df["elo_diff"] = pre_match_diffs(df)  # top divisions only: a shared Elo pool tested worse
+    preds = dc_walk_forward(df, pool, **dc_kw)
     out = df.join(preds, how="inner")
     for col in ("open", "close"):
         fair = shin(out[[f"{col}_{k}" for k in "HDA"]].to_numpy())
@@ -54,7 +67,7 @@ def add_blends(oos: pd.DataFrame, min_train_seasons: int = 1,
                 continue
             train = oos[oos.season.isin(seasons[:i])]
             test = oos.season == s
-            p = Blender(kind).fit(train).predict(oos[test])
+            p = make_blender(kind).fit(train).predict(oos[test])
             for j, k in enumerate("HDA"):
                 oos.loc[test, f"{kind}_{k}"] = p[:, j]
     return oos.dropna(subset=[f"{kinds[-1]}_H"])
@@ -62,8 +75,8 @@ def add_blends(oos: pd.DataFrame, min_train_seasons: int = 1,
 
 SCORE_ROWS = [("Elo only", "elo"), ("Dixon-Coles (raw)", "dc"), ("Bivariate Poisson (raw)", "bp"),
               ("Negative binomial (raw)", "nb"), ("Weibull copula (raw)", "wb"),
-              ("Model v1: DC+Elo blend", "model"), ("Model v2: full ensemble", "ensemble"),
-              ("Market (opening, Shin)", "mkt"), ("Model v1 + market", "market_blend"),
+              ("Model v1: DC+Elo blend", "model_v1"), ("Model v3: goals + shots + Elo", "model"), ("Model v2: full ensemble", "ensemble"),
+              ("Market (opening, Shin)", "mkt"), ("Model v1 + market", "blend_v1"), ("Market, nudged by model v3 (app)", "market_blend"),
               ("Model v2 + market", "ensemble_market"), ("Market (closing, Shin)", "close")]
 
 

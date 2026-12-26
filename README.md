@@ -93,10 +93,20 @@ Options: `picks --bankroll 5000 --min-edge 0.05`.
 | Data | `footy/data.py` | football-data.co.uk CSVs: results, opening and closing odds (Pinnacle, else Betfair exchange, else average), Bet365 and best price |
 | Fair odds | `footy/odds.py` | Shin's method removes the bookmaker margin (better than simple normalising for favourite-longshot bias) |
 | Dixon-Coles | `footy/dixon_coles.py` | Poisson goals model with attack/defence ratings, home advantage, low-score correction, exponential time decay (half-life about a year), ridge shrinkage |
+| Goals + shots ratings | `footy/ratings.py` | Two more Dixon-Coles fits per league: goals with a long memory, and shots turned into expected goals with a short memory. Second divisions are included so promoted teams are rated on real matches |
 | Elo | `footy/elo.py` | Goal-difference Elo, season-to-season regression, promoted teams start below average |
-| Blend + calibration | `footy/blend.py` | Multinomial logistic regression on log-probabilities (a log-linear pool). Trained only on earlier seasons' out-of-sample predictions |
+| Blend + calibration | `footy/blend.py` | Multinomial logistic regression on log-probabilities (a log-linear pool). Trained only on earlier seasons' out-of-sample predictions. The app's final number starts from the sharp market's fair odds and lets the ratings nudge them |
 | Extra models (optional) | `footy/ensemble.py` | From the open-source [penaltyblog](https://github.com/martineastwood/penaltyblog) library: bivariate Poisson, negative binomial, Weibull copula goal models; Massey, Colley and pi ratings. Plus recent-form features (goals, shots, shots on target, points), an idea borrowed from mhaythornthwaite/Football_Prediction_Project (MIT) |
 | Backtest | `footy/backtest.py` | Weekly refits, log loss / Brier / RPS, value-bet simulation with quarter Kelly (max 2% stake), ROI with bootstrap CI, closing line value (CLV) |
+
+## Upgrade of 26 Dec 2026 (model v3)
+
+The app now uses the goals + shots ratings and the market-anchored blend. The model alone went from 0.9894 to 0.9844
+log loss, and the number the app shows from 0.9731 to 0.9719 (market 0.9721). It names the right result 53.7% of the
+time. Details, rejected ideas and the realistic ceiling: [reports/research_2026-12-26.md](reports/research_2026-12-26.md).
+After updating the code, run `download` and `backtest` once (or tap Update picks, which retrains by itself).
+
+The section below describes the earlier versions (v1 and v2).
 
 ## Honest results (Aug 2019 to Dec 2026, 13,115 matches)
 
@@ -126,7 +136,7 @@ The bigger ensemble is a little more accurate than v1 (and its raw bets lose
 less: -9% instead of -11% at Bet365), but the gap to the market barely moves,
 and blending it with the market is *worse* than the market alone. The extra
 goal models are near-copies of Dixon-Coles, so they add little new information.
-`picks` therefore still uses the simpler v1 + market blend.
+`picks` therefore did not adopt it.
 
 **What this means**
 
