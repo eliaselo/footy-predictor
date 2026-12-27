@@ -3,6 +3,7 @@
   python -m footy download            # fetch results, odds and upcoming fixtures
   python -m footy backtest            # walk-forward backtest, writes reports/
   python -m footy picks               # predictions + value picks for upcoming fixtures
+  python -m footy markets             # accuracy of goals, half-time and side bets, writes reports/markets.md
   python -m footy check "Arsenal" "Chelsea" 2.10 3.40 3.60   # compare your bookie's odds to fair odds
   python -m footy track add Arsenal Bournemouth D 4.30 --book SportPesa   # paper-trade a pick
   python -m footy track settle && python -m footy track report            # after the games
@@ -16,6 +17,7 @@ for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_v, "1")  # many small fits in parallel processes: avoid thread oversubscription
 
 import argparse
+import json
 import warnings
 from pathlib import Path
 
@@ -112,16 +114,17 @@ def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03, oddspapi_key: s
         "date": out.date.dt.strftime("%a %d %b"),
         "league": out.league.map(LEAGUES),
         "match": out.home + " v " + out.away,
-        "xG": out.xg_home.round(2).astype(str) + "-" + out.xg_away.round(2).astype(str),
+        "xG": [f"{b['xg'][0]:.2f}-{b['xg'][1]:.2f}" for b in out.bets],
         "H%": (100 * out.blend_H.fillna(out.model_H)).round(0),
         "D%": (100 * out.blend_D.fillna(out.model_D)).round(0),
         "A%": (100 * out.blend_A.fillna(out.model_A)).round(0),
-        "O2.5%": (100 * out.dc_over25).round(0),
+        "O2.5%": [round(100 * b["sel"]["O2.5"][0]) for b in out.bets],
         "fair H/D/A": [" / ".join(f"{1/p:.2f}" for p in r) for r in
                        out[["blend_H", "blend_D", "blend_A"]].fillna(out[["model_H", "model_D", "model_A"]].rename(
                            columns=lambda c: c.replace("model", "blend"))).to_numpy()],
         "sharp H/D/A": [" / ".join(f"{1/p:.3f}" for p in r) for r in out[["mkt_H", "mkt_D", "mkt_A"]].to_numpy()],
         "pick": out.pick, "odds": out.best_odds, "edge": (100 * out.edge).round(1), "stake": out.stake,
+        "bets": [json.dumps(b) for b in out.bets],  # goals, half time and side bets, see footy/bets.py
     })
     REPORTS.mkdir(exist_ok=True)
     view.to_csv(REPORTS / "picks.csv", index=False)
@@ -130,9 +133,18 @@ def make_picks(bankroll: float = 1000.0, min_edge: float = 0.03, oddspapi_key: s
 
 def cmd_picks(a):
     view = make_picks(a.bankroll, a.min_edge)
-    print(view.to_string(index=False))
+    print(view.drop(columns="bets").to_string(index=False))
     print(f"\nSaved reports/picks.csv. Value picks: {(view.pick.fillna('') != '').sum()}. 'odds' is the best price "
           "across the books football-data tracks; check your own bookie's price is at least the fair price before betting.")
+
+
+def cmd_markets(a):
+    from . import bets
+    if not bt.oos_ready():
+        raise SystemExit("Run `python -m footy backtest` first (it trains the model).")
+    text = bets.report(pd.read_csv(bt.OOS_PATH, parse_dates=["date"]))
+    (REPORTS / "markets.md").write_text(text)
+    print(text)
 
 
 def cmd_check(a):
@@ -158,7 +170,7 @@ def cmd_track(a):
     from . import tracker
     if a.action == "add":
         if len(a.args) < 4:
-            raise SystemExit('usage: footy track add HOME AWAY PICK(H/D/A) ODDS [--book NAME] [--stake N]')
+            raise SystemExit('usage: footy track add HOME AWAY PICK(H, D, A, 1X, O2.5, GG, HT1 ...) ODDS [--book NAME] [--stake N]')
         tracker.add(a.args[0], a.args[1], a.args[2], float(a.args[3]), book=a.book or "", stake=a.stake or 1.0)
     elif a.action == "add-picks":
         n = tracker.add_picks(book=a.book or "best price", stake=a.stake)
@@ -187,6 +199,7 @@ def main(argv=None):
     btp.add_argument("--ensemble", action="store_true",
                      help="also test the extra penaltyblog models, ratings and form features (slower)")
     btp.set_defaults(fn=cmd_backtest)
+    sub.add_parser("markets", help="how accurate the goals, half-time and side bets are").set_defaults(fn=cmd_markets)
     pk = sub.add_parser("picks")
     pk.add_argument("--bankroll", type=float, default=1000.0)
     pk.add_argument("--min-edge", type=float, default=0.03)

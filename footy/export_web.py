@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import backtest as bt
+from . import backtest as bt, bets
 from .data import DATA_DIR, LEAGUES, load_fixtures, load_results
 from .odds import shin
 from .predict import predict_fixtures
@@ -48,7 +48,8 @@ def matches(results: pd.DataFrame, oos: pd.DataFrame) -> list[dict]:
                      "p": [_r(r[f"{src}_{k}"], 4) for k in "HDA"],
                      "sharp": [_r(1 / r[f"mkt_{k}"], 3) for k in "HDA"],
                      "best": [_r(r[f"max_{k}"], 2) for k in "HDA"],
-                     "xg": [_r(r.xg_home, 2), _r(r.xg_away, 2)], "over25": _r(r.dc_over25, 4), "pick": r.pick})
+                     "xg": [_r(x, 2) for x in r.bets["xg"]], "pick": r.pick, "sel": r.bets["sel"],
+                     "scores": r.bets["scores"], "half": r.bets["half"]})
     return rows
 
 
@@ -57,6 +58,7 @@ def recent_results(results: pd.DataFrame, days: int = 45) -> list[dict]:
     r = results[results.date >= results.date.max() - pd.Timedelta(days=days)]
     fair = shin(r[[f"close_{k}" for k in "HDA"]].to_numpy(float))
     return [{"date": x.date.strftime("%Y-%m-%d"), "home": x.home, "away": x.away, "score": f"{x.hg}-{x.ag}",
+             "half": f"{x.hthg:.0f}-{x.htag:.0f}" if pd.notna(getattr(x, "hthg", None)) and pd.notna(x.htag) else None,
              "result": "HDA"[int(x.result)], "close": [_r(1 / p, 3) for p in f]}
             for x, f in zip(r.itertuples(), fair)]
 
@@ -70,6 +72,10 @@ def calibration(oos: pd.DataFrame) -> dict:
     rows = [{"said": _r(p[bins == b].mean(), 4), "happened": _r(hit[bins == b].mean(), 4), "n": int((bins == b).sum())}
             for b in range(10) if (bins == b).sum() >= 100]
     return {"matches": len(pred), "from": int(pred.date.dt.year.min()), "to": int(pred.date.dt.year.max()), "rows": rows}
+
+
+def accuracy(oos: pd.DataFrame) -> list[dict]:
+    return [{"bet": a.bet, "right": _r(a.right, 4), "usual": _r(a.usual, 4)} for a in bets.accuracy(oos).itertuples()]
 
 
 def practice_log(path: str | None) -> list[dict]:
@@ -86,7 +92,7 @@ def export(log: str | None = None) -> dict:
     results = load_results()
     out = {"updated": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%MZ"), "minEdge": MIN_EDGE,
            "matches": matches(results, oos), "results": recent_results(results),
-           "calibration": calibration(oos), "log": practice_log(log)}
+           "groups": {g: list(c.items()) for g, c in bets.GROUPS.items()}, "calibration": calibration(oos), "accuracy": accuracy(oos), "log": practice_log(log)}
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=0, allow_nan=False))
     print(f"Saved {OUT}: {len(out['matches'])} matches, {len(out['results'])} results, {len(out['log'])} logged bets")
     return out

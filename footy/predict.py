@@ -4,11 +4,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import dixon_coles as dc
+from . import bets, dixon_coles as dc
 from .backtest import kelly_fraction
 from .blend import make_blender
 from .data import load_feeders
 from .elo import Elo
+from .markets import SideMarkets
 from .odds import shin
 from .ratings import LeagueRatings, predict as predict_ratings, with_feeders
 
@@ -25,7 +26,7 @@ def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.Data
       (two sources must agree). In the walk-forward backtest this roughly doubled closing-line value per
       bet in every season (see reports/review_2026-12-16.md). None switches the check off.
     """
-    if "sh_H" not in oos.columns:
+    if not {"sh_over25", "mkt_O", "hthg"} <= set(oos.columns):
         raise SystemExit("The prediction model was upgraded. Retrain it first: tap 'Retrain model' on the Update page, "
                          "or run `python -m footy backtest`.")
     pool = with_feeders(results, load_feeders() if feeders is None else feeders)
@@ -50,6 +51,8 @@ def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.Data
     for i, k in enumerate("HDA"):
         fx[f"mkt_{k}"] = fair[:, i]
 
+    fx["mkt_O"] = shin(fx[["open_O", "open_U"]].to_numpy())[:, 0] if "open_O" in fx else np.nan
+
     train = oos.dropna(subset=[f"mkt_{k}" for k in "HDA"])
     model = make_blender("model").fit(train)
     blend = make_blender("market_blend").fit(train)
@@ -61,6 +64,8 @@ def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.Data
     for i, k in enumerate("HDA"):
         fx[f"model_{k}"] = pm[:, i]
         fx[f"blend_{k}"] = pb[:, i]
+    shown = np.where(np.isnan(pb), pm, pb)
+    fx["bets"] = bets.cards(shown, fair, SideMarkets().fit(oos).predict(fx, shown))
 
     picks = []
     for _, r in fx.iterrows():
