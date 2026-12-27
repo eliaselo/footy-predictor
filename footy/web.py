@@ -22,6 +22,7 @@ from flask import Flask, redirect, render_template_string, request, url_for
 
 from . import backtest as bt
 from . import kenya_odds as ko
+from .bets import GROUPS, NAMES
 from . import tracker
 from .data import download
 from .predict import is_value
@@ -30,7 +31,7 @@ SETTINGS = tracker.ROOT / "bets" / "settings.json"
 DEFAULTS = {"bankroll": 1000.0, "min_edge": 0.03, "book": "SportPesa", "oddspapi_key": "",
             "auto_books": list(ko.DEFAULT_BOOKS)}
 BOOKS = ["SportPesa", "Betika", "Odibets", "Mozzart", "Betway", "SportyBet", "22Bet", "1xBet", "Other"]
-OUTCOMES = {"H": "Home win", "D": "Draw", "A": "Away win"}
+OUTCOMES = NAMES  # H, D, A and every side bet, see footy/bets.py
 
 app = Flask(__name__)
 
@@ -65,6 +66,8 @@ def load_picks() -> pd.DataFrame | None:
     sharp = (p["sharp H/D/A"].str.split(" / ", expand=True).astype(float) if "sharp H/D/A" in p
              else pd.DataFrame(np.nan, index=p.index, columns=range(3)))
     p["sharp_H"], p["sharp_D"], p["sharp_A"] = sharp[0], sharp[1], sharp[2]
+    # Goals, half time and side bets; None for picks saved before these existed.
+    p["extra"] = [json.loads(b) if isinstance(b, str) else None for b in p["bets"]] if "bets" in p else None
     return p
 
 
@@ -324,6 +327,35 @@ MATCH_TPL = """
 <input type="hidden" name="pick" value="{{ k }}"><input type="hidden" name="odds" value="{{ o[k] }}"><input type="hidden" name="book" value="{{ book }}">
 <button title="edge {{ '%+.1f'|format(e*100) }}%" class="{{ '' if is_value(o[k], r['fair_' ~ k], r['sharp_' ~ k], min_edge) else 'ghost' }}" style="display:inline-block;width:auto;margin:2px 0;padding:6px 9px;font-size:14px{{ ';color:#6b736e;border-color:#c9cfca' if e < 0 }}">{{ '%.2f'|format(o[k]) }}</button></form>
 {% else %}<span class="mute">–</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}</table></div>{% endif %}
+{% if side_result %}<div class="card" id="side-result"><b>{{ outcomes[side_result.code] }}</b> @ {{ '%.2f'|format(side_result.odds) }}
+<div class="small mute">Our chance {{ '%.0f'|format(100*side_result.p) }}% · fair {{ '%.2f'|format(1/side_result.p) }} · edge {{ '%+.1f'|format(side_result.edge*100) }}%</div>
+{% if side_result.value %}<span class="badge value">VALUE</span>
+{% elif side_result.edge < 0 %}<span class="badge bad">no value</span>
+{% elif not side_result.sharp %}<span class="badge warn">above our number, but nothing to confirm it</span>
+{% elif side_result.edge < min_edge %}<span class="badge warn">thin</span>
+{% else %}<span class="badge warn">not confirmed by sharp market</span>{% endif %}
+<form method="post" action="/log"><input type="hidden" name="m" value="{{ r.match }}"><input type="hidden" name="pick" value="{{ side_result.code }}">
+<input type="hidden" name="odds" value="{{ side_result.odds }}"><input type="hidden" name="book" value="{{ book }}">
+<button class="ghost">Log paper bet</button></form></div>{% endif %}
+{% if r.extra %}<div class="card"><b>Goals and half time</b>
+<table><tr><th>Most likely score</th><th class="r">Full time</th><th class="r">Half time</th></tr>
+{% for i in range(3) %}<tr><td class="mute">{{ ['1st', '2nd', '3rd'][i] }}</td>
+<td class="r"><b>{{ r.extra.scores[i][0] }}</b> <span class="mute">{{ '%.0f'|format(100*r.extra.scores[i][1]) }}%</span></td>
+<td class="r"><b>{{ r.extra.half[i][0] }}</b> <span class="mute">{{ '%.0f'|format(100*r.extra.half[i][1]) }}%</span></td></tr>{% endfor %}</table>
+<p class="small mute" style="margin:6px 0 0">Exact scores are hard: even the likeliest full-time score is right only about 1 time in 8.</p></div>
+<div class="card"><b>Other bet types</b>
+<p class="small mute" style="margin:2px 0 6px">Our chance and the fair odds for each. Check a price below before logging a paper bet.</p>
+<table>{% for g, codes in groups.items() if g != 'Result' %}<tr><th colspan="3" style="padding-top:12px"><b>{{ g }}</b></th></tr>
+{% for c, name in codes.items() %}<tr><td>{{ name }}</td><td class="r">{{ '%.0f'|format(100*r.extra.sel[c][0]) }}%</td>
+<td class="r"><b>{{ '%.2f'|format(1/r.extra.sel[c][0]) }}</b></td></tr>{% endfor %}{% endfor %}</table>
+<form method="get" action="/match"><input type="hidden" name="m" value="{{ r.match }}">
+<label for="bet">Bet</label><select id="bet" name="bet">{% for g, codes in groups.items() if g != 'Result' %}<optgroup label="{{ g }}">
+{% for c, name in codes.items() %}<option value="{{ c }}" {{ 'selected' if side_result and side_result.code == c }}>{{ name }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+<label for="price">Odds you see</label><input id="price" name="price" inputmode="decimal" required>
+<label for="sbook">Bookmaker</label><select id="sbook" name="book">{% for b in books %}<option {{'selected' if b==book}}>{{ b }}</option>{% endfor %}</select>
+<button>Check this bet</button></form>
+<p class="small mute">Both teams to score, half-time and the 1.5 and 3.5 goal lines have no sharp price to check against, so they are never marked as value.</p></div>
+{% else %}<div class="card small mute">Goals, half time and other bet types appear after the next "Update picks".</div>{% endif %}
 <form method="get" action="/match"><input type="hidden" name="m" value="{{ r.match }}">
 <div class="card"><b>{{ 'Other bookmaker' if auto else "Your bookie's odds" }}</b>
 <p class="small mute" style="margin:2px 0 6px">For a bookmaker not listed above, type the 1X2 odds you see. Leave blank any you don't have.</p>
@@ -368,8 +400,13 @@ def match():
     if checked and book != s["book"]:
         save_settings(book=book)
     store = ko.load()
+    code, price, side = request.args.get("bet"), num(request.args.get("price")), None
+    if r["extra"] and code in r["extra"]["sel"] and price > 1:
+        ours, sharp = r["extra"]["sel"][code]
+        side = {"code": code, "odds": price, "p": ours, "sharp": sharp, "edge": price * ours - 1,
+                "value": is_value(price, 1 / ours, 1 / sharp if sharp else np.nan, s["min_edge"])}
     return page(MATCH_TPL, "picks", r=r, odds=odds, edge=edge, value=value, is_value=is_value, checked=checked, book=book, books=BOOKS,
-                outcomes=OUTCOMES, min_edge=s["min_edge"], auto=ko.for_match(m, store), odds_note=odds_note(store))
+                side_result=side, groups=GROUPS, outcomes=OUTCOMES, min_edge=s["min_edge"], auto=ko.for_match(m, store), odds_note=odds_note(store))
 
 
 @app.post("/log")
@@ -411,6 +448,7 @@ BETS_TPL = """
 {% for b in s.bets.to_dict('records') %}<div class="card">
 <div class="row"><span class="mute small">{{ b.date }} · {{ b.book or 'no book' }}</span>
 {% if b.status == 'open' %}<span class="badge warn">open</span>
+{% elif b.won == 'refund' %}<span class="badge warn">refunded</span>
 {% elif b.pnl > 0 %}<span class="badge value">won {{ '%+.2f'|format(b.pnl) }}</span>
 {% else %}<span class="badge bad">lost {{ '%+.2f'|format(b.pnl) }}</span>{% endif %}</div>
 <div><b>{{ b.home }} v {{ b.away }}</b>{% if b.score == b.score and b.score %} <span class="mute">({{ b.score }})</span>{% endif %}</div>

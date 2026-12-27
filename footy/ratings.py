@@ -49,4 +49,5 @@ def predict(params: dict[str, dc.DCParams], home: str, away: str) -> dict:
     for name, p in params.items():
         r = dc.predict(p, home, away)
         out.update({f"{name}_{k}": r[f"dc_{k}"] for k in "HDA"})
+        out[f"{name}_over25"] = r["dc_over25"]
     return out

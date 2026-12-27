@@ -1,6 +1,6 @@
 # footy: football match prediction and value finder (personal use)
 
-Predicts 1X2 and over/under 2.5 probabilities for the top 5 European leagues
+Predicts the result, goals, half time, double chance, draw no bet and both teams to score for the top 5 European leagues
 (Premier League, La Liga, Bundesliga, Serie A, Ligue 1), compares them with
 bookmaker odds, and flags bets where the price is higher than the fair price.
 
@@ -31,6 +31,14 @@ you trust, such as your home network.
 3. After the weekend (Monday or Tuesday): **My bets** → *Settle finished games*. You get average CLV,
    % of bets that beat the closing price, simulated profit and a per-bookmaker table, plus a plain
    verdict once you have 100+ bets.
+
+**Goals, half time and other bet types**
+
+Open a match to see the likeliest full-time and half-time scores, then the chance and fair odds for double chance,
+draw no bet, both teams to score, goals (1.5, 2.5, 3.5) and half time. Pick a bet, type the odds you see and tap
+*Check this bet*; it can be logged as a paper bet and settles by itself. Draw no bet is refunded on a draw. Both teams
+to score, half-time and the 1.5 and 3.5 goal lines have no sharp price to compare with, so they are never marked as value.
+Accuracy on unseen seasons: [reports/markets.md](reports/markets.md) (`python -m footy markets` rebuilds it).
 
 **Automatic bookmaker odds (optional, free)**
 
@@ -103,6 +111,7 @@ Options: `picks --bankroll 5000 --min-edge 0.05`.
 | Goals + shots ratings | `footy/ratings.py` | Two more Dixon-Coles fits per league: goals with a long memory, and shots turned into expected goals with a short memory. Second divisions are included so promoted teams are rated on real matches |
 | Elo | `footy/elo.py` | Goal-difference Elo, season-to-season regression, promoted teams start below average |
 | Blend + calibration | `footy/blend.py` | Multinomial logistic regression on log-probabilities (a log-linear pool). Trained only on earlier seasons' out-of-sample predictions. The app's final number starts from the sharp market's fair odds and lets the ratings nudge them |
+| Goals, half time, side bets | `footy/markets.py`, `footy/bets.py` | Finds the expected goals that reproduce the app's result chances and the sharp over/under 2.5 price, builds one table of scorelines, and reads every bet from it. Half time uses the share of goals scored before the break, learned from past seasons |
 | Extra models (optional) | `footy/ensemble.py` | From the open-source [penaltyblog](https://github.com/martineastwood/penaltyblog) library: bivariate Poisson, negative binomial, Weibull copula goal models; Massey, Colley and pi ratings. Plus recent-form features (goals, shots, shots on target, points), an idea borrowed from mhaythornthwaite/Football_Prediction_Project (MIT) |
 | Backtest | `footy/backtest.py` | Weekly refits, log loss / Brier / RPS, value-bet simulation with quarter Kelly (max 2% stake), ROI with bootstrap CI, closing line value (CLV) |
 
@@ -167,7 +176,7 @@ every bet with the closing odds. If your average CLV is positive after
 
 ## Next steps (from the research plan)
 
-- Over/under and Asian handicap value (Dixon-Coles already gives the score matrix)
+- Asian handicap
 - xG-based ratings (Understat/FBref) instead of goals only
 - Lineup/injury adjustments close to kickoff
 - Add Kenyan bookmaker odds as the bet price automatically

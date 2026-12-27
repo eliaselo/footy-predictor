@@ -75,6 +75,7 @@ def normalise(df: pd.DataFrame) -> pd.DataFrame:
       close_k : sharp closing price (Pinnacle close, else Betfair exchange close, else average close)
       b365_k  : Bet365 pre-match price (a realistic soft-book price to bet at)
       max_k   : best price across books at snapshot (optimistic, line-shopping upper bound)
+    open_ and close_ also exist for O and U: over and under 2.5 goals. hthg/htag are the half-time goals.
     """
     df = df.copy()
     df.columns = [c.replace("﻿", "") for c in df.columns]
@@ -89,11 +90,16 @@ def normalise(df: pd.DataFrame) -> pd.DataFrame:
         out["ag"] = pd.to_numeric(df["FTAG"], errors="coerce")
         for src, dst in (("HS", "hs"), ("AS", "as_"), ("HST", "hst"), ("AST", "ast")):
             out[dst] = pd.to_numeric(df[src], errors="coerce") if src in df.columns else np.nan
+        for src, dst in (("HTHG", "hthg"), ("HTAG", "htag")):
+            out[dst] = pd.to_numeric(df[src], errors="coerce") if src in df.columns else np.nan
     for k in "HDA":
         out[f"open_{k}"] = _first(df, [f"PS{k}", f"BFE{k}", f"Avg{k}", f"BbAv{k}"])
         out[f"close_{k}"] = _first(df, [f"PSC{k}", f"BFEC{k}", f"AvgC{k}", f"PS{k}", f"BFE{k}", f"Avg{k}"])
         out[f"b365_{k}"] = _first(df, [f"B365{k}"])
         out[f"max_{k}"] = _first(df, [f"Max{k}", f"BbMx{k}", f"B365{k}"])
+    for sign, k in ((">", "O"), ("<", "U")):
+        out[f"open_{k}"] = _first(df, [f"P{sign}2.5", f"BFE{sign}2.5", f"Avg{sign}2.5", f"BbAv{sign}2.5"])
+        out[f"close_{k}"] = _first(df, [f"PC{sign}2.5", f"BFEC{sign}2.5", f"AvgC{sign}2.5"])
     return out
 
 

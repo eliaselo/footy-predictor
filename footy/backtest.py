@@ -17,7 +17,7 @@ OOS_PATH = DATA_DIR / "oos_predictions.csv"
 
 def oos_ready() -> bool:
     """True if the saved training file exists and has the columns the current model needs."""
-    return OOS_PATH.exists() and {"gs_H", "sh_H"} <= set(pd.read_csv(OOS_PATH, nrows=0).columns)
+    return OOS_PATH.exists() and {"gs_H", "sh_H", "sh_over25", "mkt_O", "hthg"} <= set(pd.read_csv(OOS_PATH, nrows=0).columns)
 
 
 def dc_walk_forward(df: pd.DataFrame, pool: pd.DataFrame, warmup_seasons: int = 1, **dc_kw) -> pd.DataFrame:
@@ -51,6 +51,7 @@ def build_oos(df: pd.DataFrame, feeders: pd.DataFrame | None = None, **dc_kw) ->
         fair = shin(out[[f"{col}_{k}" for k in "HDA"]].to_numpy())
         for i, k in enumerate("HDA"):
             out[f"{'mkt' if col == 'open' else 'close'}_{k}"] = fair[:, i]
+        out[f"{'mkt' if col == 'open' else 'close'}_O"] = shin(out[[f"{col}_O", f"{col}_U"]].to_numpy())[:, 0]
     return out
 
 
