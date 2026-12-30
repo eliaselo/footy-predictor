@@ -1,4 +1,8 @@
 import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -67,14 +71,49 @@ def test_works_without_an_over_under_price(side):
     ("GG", (2, 1), (0, 0), True), ("NG", (2, 0), (0, 0), True), ("O2.5", (2, 1), (0, 0), True),
     ("U2.5", (2, 1), (0, 0), False), ("U3.5", (2, 1), (0, 0), True), ("HT1", (1, 3), (1, 0), True),
     ("HTX", (3, 0), (0, 0), True), ("HT2", (3, 1), (0, 1), True), ("HTO0.5", (3, 1), (0, 0), False),
-    ("HTU1.5", (3, 1), (1, 0), True), ("A", (0, 1), (0, 0), True)])
+    ("HTU1.5", (3, 1), (1, 0), True), ("A", (0, 1), (0, 0), True),
+    ("HF12", (1, 2), (1, 0), True), ("HFX1", (1, 0), (1, 0), False), ("ODD", (2, 1), (0, 0), True), ("EVEN", (0, 0), (0, 0), True),
+    ("HTGG", (2, 1), (1, 1), True), ("HTNG", (2, 1), (2, 0), True), ("H_O2.5", (2, 1), (0, 0), True), ("H_U2.5", (2, 1), (0, 0), False),
+    ("D_GG", (1, 1), (0, 0), True), ("A_NG", (0, 2), (0, 0), True), ("WE1Y", (1, 3), (1, 0), True), ("WE1Y", (2, 3), (0, 2), True),
+    ("WE2N", (1, 1), (0, 0), True), ("T1O1.5", (2, 0), (0, 0), True), ("T2U0.5", (2, 0), (0, 0), True), ("WN1Y", (2, 0), (0, 0), True),
+    ("WN2N", (0, 0), (0, 0), True), ("MG1B1", (2, 1), (0, 0), True), ("MG2B2", (0, 1), (0, 0), False), ("MGX", (2, 2), (0, 0), True),
+    ("MH2", (2, 1), (1, 0), True), ("MHX", (2, 0), (1, 0), True), ("CS2-1", (2, 1), (0, 0), True), ("CSO", (4, 0), (0, 0), True)])
 def test_settling(code, score, half, want):
     assert bets.outcome(code, *score, *half) is want
 
 
-def test_half_time_bet_waits_for_the_half_time_score():
+@pytest.mark.parametrize("code", ["HTX", "HF11", "WE1Y", "MH1"])
+def test_half_time_bet_waits_for_the_half_time_score(code):
     with pytest.raises(ValueError):
-        bets.outcome("HTX", 1, 0)
+        bets.outcome(code, 1, 0)
+
+
+def test_options_of_each_bet_type_add_up(side):
+    out = side.predict(pd.DataFrame({"mkt_O": OVER, "mkt_D": P[:, 1], "gs_over25": OVER, "sh_over25": OVER}), P)
+    full, half = out["full"].reshape(3, -1), out["half"].reshape(3, -1)
+    assert np.allclose(out["paths"] @ mk._BY_FULL, full, atol=1e-9) and np.allclose(out["paths"] @ mk._BY_HALF, half, atol=1e-4)
+    ours, known = bets.chances(P, P, out)
+    for g in ("Half-time / full time", "Result and total goals (2.5)", "Result and both teams to score", "Winning margin",
+              "Half with most goals", "Correct score", "Odd or even total"):
+        assert np.allclose(sum(ours[c] for c in bets.GROUPS[g]), 1, atol=2e-3), g
+    assert np.allclose(ours["H_O2.5"] + ours["H_U2.5"], P[:, 0], atol=1e-3)
+    assert np.allclose(ours["H_GG"] + ours["D_GG"] + ours["A_GG"], ours["GG"], atol=1e-3)
+    assert np.allclose(ours["HF11"] + ours["HF1X"] + ours["HF12"], ours["HT1"], atol=1e-3)
+    assert np.allclose(ours["MGX"], P[:, 1], atol=1e-3) and (ours["WE1Y"] > ours["HT1"]).all()
+    assert (ours["HF11"] > P[:, 0] * ours["HT1"]).all()  # leading at the break makes winning more likely
+    assert set(known) == {"H", "D", "A", "1X", "12", "X2", "DNB1", "DNB2", "O2.5", "U2.5"}
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_web_page_settles_every_bet_like_the_app():
+    page = (Path(__file__).parent.parent / "webpage" / "index.html").read_text()
+    fn = re.search(r"^function outcome\(c,r\).*?^const settle", page, re.S | re.M)[0].removesuffix("const settle")
+    rows = [x for x in mk.PATHS.tolist() if max(x) <= 4]
+    js = (f"const D={{groups:{json.dumps({g: list(c.items()) for g, c in bets.GROUPS.items()})}}};{fn}"
+          f"console.log(JSON.stringify({json.dumps(rows)}.map(([p,q,h,a])=>{json.dumps(list(bets.NAMES))}"
+          ".map(c=>outcome(c,{score:h+'-'+a,half:p+'-'+q})))))")
+    got = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+    assert got == [[bets.outcome(c, h, a, p, q) for c in bets.NAMES] for p, q, h, a in rows]
 
 
 def _dashboard(tmp_path, monkeypatch, side, score=(1, 1, 0.0, 0.0)):

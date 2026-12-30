@@ -345,16 +345,16 @@ MATCH_TPL = """
 <p class="small mute" style="margin:6px 0 0">Exact scores are hard: even the likeliest full-time score is right only about 1 time in 8.</p></div>
 <div class="card"><b>Other bet types</b>
 <p class="small mute" style="margin:2px 0 6px">Our chance and the fair odds for each. Check a price below before logging a paper bet.</p>
-<table>{% for g, codes in groups.items() if g != 'Result' %}<tr><th colspan="3" style="padding-top:12px"><b>{{ g }}</b></th></tr>
-{% for c, name in codes.items() %}<tr><td>{{ name }}</td><td class="r">{{ '%.0f'|format(100*r.extra.sel[c][0]) }}%</td>
-<td class="r"><b>{{ '%.2f'|format(1/r.extra.sel[c][0]) }}</b></td></tr>{% endfor %}{% endfor %}</table>
+{% for g, codes in groups.items() if g != 'Result (3 way)' %}<details {{ 'open' if loop.index <= 3 }}><summary style="padding:12px 0;cursor:pointer"><b>{{ g }}</b></summary><table>
+{% for c, name in codes.items() if c in r.extra.sel %}<tr><td>{{ name }}</td><td class="r">{{ '%.0f'|format(100*r.extra.sel[c][0]) }}%</td>
+<td class="r"><b>{{ '%.2f'|format(1/r.extra.sel[c][0]) }}</b></td></tr>{% endfor %}</table></details>{% endfor %}
 <form method="get" action="/match"><input type="hidden" name="m" value="{{ r.match }}">
-<label for="bet">Bet</label><select id="bet" name="bet">{% for g, codes in groups.items() if g != 'Result' %}<optgroup label="{{ g }}">
-{% for c, name in codes.items() %}<option value="{{ c }}" {{ 'selected' if side_result and side_result.code == c }}>{{ name }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+<label for="bet">Bet</label><select id="bet" name="bet">{% for g, codes in groups.items() if g != 'Result (3 way)' %}<optgroup label="{{ g }}">
+{% for c, name in codes.items() if c in r.extra.sel %}<option value="{{ c }}" {{ 'selected' if side_result and side_result.code == c }}>{{ name }}</option>{% endfor %}</optgroup>{% endfor %}</select>
 <label for="price">Odds you see</label><input id="price" name="price" inputmode="decimal" required>
 <label for="sbook">Bookmaker</label><select id="sbook" name="book">{% for b in books %}<option {{'selected' if b==book}}>{{ b }}</option>{% endfor %}</select>
 <button>Check this bet</button></form>
-<p class="small mute">Both teams to score, half-time and the 1.5 and 3.5 goal lines have no sharp price to check against, so they are never marked as value.</p></div>
+<p class="small mute">Only double chance, draw no bet and over / under 2.5 goals have a sharp price to check against. The rest are never marked as value.</p></div>
 {% else %}<div class="card small mute">Goals, half time and other bet types appear after the next "Update picks".</div>{% endif %}
 <form method="get" action="/match"><input type="hidden" name="m" value="{{ r.match }}">
 <div class="card"><b>{{ 'Other bookmaker' if auto else "Your bookie's odds" }}</b>
