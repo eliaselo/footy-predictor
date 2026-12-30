@@ -35,7 +35,10 @@ def fair_odds(row, pick: str) -> float:
     saved = row.get("bets")
     if not isinstance(saved, str):
         raise SystemExit("These picks are from before the new bet types. Update picks first.")
-    return round(1 / json.loads(saved)["sel"][pick][0], 2)
+    sel = json.loads(saved)["sel"]
+    if pick not in sel:
+        raise SystemExit("These picks are from before the new bet types. Update picks first.")
+    return round(1 / sel[pick][0], 2)
 
 
 def closing(r, pick: str) -> tuple[float, float]:

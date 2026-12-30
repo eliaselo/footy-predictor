@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Football odds practice</title>
-<meta name="claude:search" content="A football odds checker for practice only. It lists upcoming matches with fair chances and fair odds for the result, double chance, draw no bet, both teams to score, goals and half time, plus the most likely scores. You type the odds you see, it says whether they are above the fair price, and you can save practice bets that take no money. It also shows a track record. Blue and white sports report look, with a match list beside a checker.">
+<meta name="claude:search" content="A football odds checker for practice only. It lists upcoming matches with fair chances and fair odds for every option in 18 bet types, such as result, double chance, goals, half-time/full-time and correct score, plus the most likely scores. You type the odds you see, it says whether they are above the fair price, and you can save practice bets that take no money. It also shows a track record. Blue and white sports report look, with a match list beside a checker.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600&display=swap" rel="stylesheet">
 <style>
@@ -22,7 +22,7 @@ header{background:var(--sky);color:light-dark(#10223a,#fff);display:grid;gap:12p
 .day{font-weight:600;padding:16px 12px 6px}
 .bar{display:flex;height:30px;font-size:13px;font-weight:600}.bar i{font-style:normal;display:grid;place-items:center;overflow:hidden}
 .bar i:nth-child(1){background:#4fb3e8;color:#10223a}.bar i:nth-child(2){background:light-dark(#d5e2ec,#3a5068);color:var(--ink)}.bar i:nth-child(3){background:light-dark(#10223a,#dcebf6);color:light-dark(#fff,#10223a)}
-.panel{background:var(--soft);padding:20px;display:grid;gap:16px;position:sticky;top:12px}
+.panel{background:var(--soft);padding:20px;display:grid;gap:16px;}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .o{display:grid;gap:6px;align-content:start;font-size:14px}.o label{font-weight:600;font-size:15px}
 input{width:100%;min-height:44px;font:500 18px Inter,sans-serif;padding:8px 10px;background:var(--field);color:var(--ink);border:1px solid var(--edge);border-radius:4px}
@@ -38,12 +38,16 @@ button.a:disabled{opacity:.55;cursor:default}
 .sec{display:grid;gap:16px}
 .c{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:10px;align-items:center;font-size:14px}
 .t{position:relative;height:18px;background:var(--line)}.t i{position:absolute;inset:0 auto 0 0;background:#4fb3e8}.t u{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--or)}
-.tabs{display:flex;flex-wrap:wrap;gap:8px}.tabs button[aria-pressed=true]{background:#10223a;color:#fff;border-color:light-dark(#10223a,#dcebf6)}
+.mk{border-bottom:1px solid var(--line)}.mk summary{cursor:pointer;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:600;padding:8px 2px;list-style:none}
+.mk summary::-webkit-details-marker{display:none}.mk summary::after{content:"";flex:none;width:9px;height:9px;margin:0 6px 4px;border:solid var(--mute);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk[open] summary::after{transform:rotate(225deg);margin-bottom:-4px}
+.op{display:grid;grid-template-columns:minmax(0,1fr) 48px 56px 84px;gap:6px 10px;align-items:center;padding:7px 2px;font-size:15px;line-height:1.3}.op>b{text-align:right}.op:last-child{padding-bottom:16px}
+.op.h{padding-block:0;font-size:13px;color:var(--mute)}.op.h span:nth-child(n+2){text-align:right}.op input{font-size:16px;padding:8px}
+.op .v{grid-column:1/3;min-height:44px}.op .a{grid-column:3/5}.op:not(.on) .v,.op:not(.on) .a{display:none}
 .pair{grid-template-columns:repeat(2,minmax(0,1fr))}.sc{display:grid;gap:4px;align-content:start;font-size:14px}
 .sc b{font:600 30px/1.1 Outfit,sans-serif}.sc h4{margin:0;font:600 15px Inter,sans-serif}
 .acc{display:grid;grid-template-columns:minmax(0,1fr) 56px 64px;gap:4px 12px;font-size:15px}.acc>*{padding:8px 0;border-bottom:1px solid var(--line)}.acc>:not(:nth-child(3n+1)){text-align:right}
 .big{font:600 44px/1 Outfit,sans-serif}.figs{display:flex;gap:28px;flex-wrap:wrap}
-@media(max-width:760px){.work,.two{grid-template-columns:minmax(0,1fr)}.panel{position:static;order:-1;padding:16px}.big{font-size:36px}}
+@media(max-width:760px){.work,.two{grid-template-columns:minmax(0,1fr)}.panel{order:-1;padding:16px}.big{font-size:36px}}
 </style></head><body>
 <header class="band"><h1>Is that price fair?</h1><p id="lead">Loading the matches…</p></header>
 <div class="band note"><p>Practice only. This page takes no money and is not advice to bet. Sports betting is currently illegal in Ethiopia.</p></div>
@@ -59,13 +63,15 @@ button.a:disabled{opacity:.55;cursor:default}
 <script>
 {
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),
- K='HDA',f2=x=>Number(x).toFixed(2),sg=x=>(x>=0?'+':'')+f2(x),pc=x=>Math.round(x*100)+'%';
-let D=null,cur=0,grp='Result',typed={},bets=[],col=null,mem=true,last='';
+ K='HDA',f2=x=>Number(x).toFixed(2),sg=x=>(x>=0?'+':'')+f2(x),pc=x=>Math.round(x*100)+'%',p1=x=>x<.1?(x*100).toFixed(1)+'%':pc(x);
+let D=null,cur=0,open=null,only='',typed={},bets=[],col=null,mem=true,last='';
 const local=()=>{const t=new Date();return [t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('-')};
 const started=m=>m.kickoff?new Date(m.kickoff)<=new Date():m.date<local();
 const day=m=>(m.kickoff?new Date(m.kickoff):new Date(m.date+'T12:00')).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
 const time=m=>m.kickoff?new Date(m.kickoff).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'';
 const name=c=>{for(const g of Object.values(D.groups))for(const[k,t]of g)if(k===c)return t;return c};
+// Bet names with the two teams in place of home and away.
+const teams=(t,m)=>t.replace(/\b(home|away)\b/gi,x=>x.toLowerCase()==='home'?m.home:m.away);
 const fair=(m,c)=>Number((1/m.sel[c][0]).toFixed(2));
 const seed=m=>Object.fromEntries(m.best.map((x,i)=>[K[i],x?f2(x):'']));
 const num=s=>{const v=parseFloat(String(s).replace(',','.'));return v>1&&v<1000?v:null};
@@ -78,29 +84,43 @@ const names=m=>`${esc(m.home)} v ${esc(m.away)}`;
 function list(){let d='';$('list').innerHTML='<p class="mute" style="padding:0 12px">Each bar shows the chance of a home win, a draw and an away win, in that order.</p>'+D.matches.map((m,i)=>{const h=day(m),t=h!==d?`<div class="day">${h}</div>`:'';d=h;
  return t+`<button class="m" data-i="${i}" aria-pressed="${i===cur}"><b>${names(m)}</b><span>${esc(m.league)}${time(m)?', '+time(m):''}${started(m)?', started':''}</span><div class="bar" aria-label="Home ${pc(m.p[0])}, draw ${pc(m.p[1])}, away ${pc(m.p[2])}">${m.p.map(p=>`<i style="width:${p*100}%">${pc(p)}</i>`).join('')}</div></button>`}).join('')}
 
-function panel(){const m=D.matches[cur];if(!m)return;const v=typed[cur]||(typed[cur]=seed(m)),G=D.groups[grp],n=G.length;
+function panel(){const m=D.matches[cur];if(!m)return;const v=typed[cur]||(typed[cur]=seed(m));
  const sc=(t,a)=>`<div class="sc"><h4>${t}</h4><b>${esc(a[0][0])}</b><span>Likeliest score, ${pc(a[0][1])}</span><span class="mute">Then ${a.slice(1).map(x=>`${esc(x[0])} (${pc(x[1])})`).join(', ')}</span></div>`;
  $('panel').hidden=false;$('panel').innerHTML=`<div><h3>${names(m)}</h3><p class="mute">Expected goals ${m.xg.map(f2).join(' to ')}.</p></div>
  <div class="three pair">${sc('Full time',m.scores)}${sc('Half time',m.half)}</div>
- <div class="tabs" role="group" aria-label="Bet type">${Object.keys(D.groups).map(g=>`<button class="a" data-g="${esc(g)}" aria-pressed="${g===grp}">${esc(g)}</button>`).join('')}</div>
- <p>Type the odds you see.${grp==='Result'?' The boxes start with the best price found across the bookmakers we track.':''}${grp==='Draw no bet'?' If the match is drawn, the practice bet is refunded.':''}</p>
- <div class="three${n===3?'':' pair'}">${G.map(([c,t])=>`<div class="o"><label for="odds-${c}">${esc(t)}</label><span>Chance <b>${pc(m.sel[c][0])}</b><br>Fair odds <b>${f2(fair(m,c))}</b></span><input id="odds-${c}" data-o="${c}" inputmode="decimal" autocomplete="off" value="${esc(v[c]||'')}"><div class="v" id="v-${c}" aria-live="polite"></div><button class="a" data-save="${c}">Save practice bet</button></div>`).join('')}</div>
- <div class="row">${grp==='Result'?'<button class="a" id="reset">Put the best prices back</button>':''}<span class="mute" id="said" role="status"></span></div>
- <p class="mute">Above fair means the price beats our fair odds by ${Math.round(D.minEdge*100)}% or more and the sharpest betting market agrees.${G.some(([c])=>!m.sel[c][1])?' Where it says “Can’t confirm”, we have no sharp price to compare with.':''}</p>`;verdicts()}
-function verdicts(){const m=D.matches[cur];for(const[c]of D.groups[grp]){const o=num(typed[cur][c]||''),b=$('v-'+c),s=document.querySelector(`[data-save="${c}"]`);
- if(!o){b.className='v no';b.textContent='Type odds';}else{const[k,t,e]=judge(m,c,o);b.className='v '+k;b.textContent=`${t} (${e>=0?'+':''}${(e*100).toFixed(1)}%)`}
+ <p>Tap a bet type to see every option in it. The chances and fair odds are ours. Type the odds you see to compare.</p>
+ <div><label for="find" class="mute">Search bet types</label><input id="find" type="search" autocomplete="off" value="${esc(only)}"></div>
+ <div id="mks">${Object.entries(D.groups).map(([g,G])=>`<details class="mk" data-m="${esc(g)}"${open.has(g)?' open':''}><summary>${esc(g)}</summary>
+ ${g==='Draw no bet'?'<p class="mute">If the match is drawn, the practice bet is refunded.</p>':''}<div class="op h" aria-hidden="true"><span>Option</span><span>Chance</span><span>Fair</span><span>You see</span></div>
+ ${G.map(([c,t])=>`<div class="op" id="r-${c}"><label for="odds-${c}">${esc(teams(t,m))}</label><b>${p1(m.sel[c][0])}</b><b>${f2(fair(m,c))}</b><input id="odds-${c}" data-o="${c}" inputmode="decimal" autocomplete="off" value="${esc(v[c]||'')}"><div class="v" id="v-${c}" aria-live="polite"></div><button class="a" data-save="${c}">Save</button></div>`).join('')}</details>`).join('')}</div>
+ <p class="mute" id="none" hidden>No bet type matches that search.</p>
+ <div class="row"><button class="a" id="reset">Put the best prices back</button><span class="mute" id="said" role="status"></span></div>
+ <p class="mute">Result starts with the best price found across the bookmakers we track. Above fair means the price beats our fair odds by ${Math.round(D.minEdge*100)}% or more and the sharpest betting market agrees. Where it says “Can’t confirm”, we have no sharp price to compare with.</p>`;verdicts();find()}
+const find=()=>{let n=0;const q=only.trim().toLowerCase();document.querySelectorAll('.mk').forEach(d=>{const hit=!q||d.dataset.m.toLowerCase().includes(q)||D.groups[d.dataset.m].some(([,t])=>teams(t,D.matches[cur]).toLowerCase().includes(q)||t.toLowerCase().includes(q));d.hidden=!hit;n+=hit});$('none').hidden=n>0};
+function verdicts(){const m=D.matches[cur];for(const[c]of Object.values(D.groups).flat()){const o=num(typed[cur][c]||''),b=$('v-'+c),s=document.querySelector(`[data-save="${c}"]`);
+ $('r-'+c).classList.toggle('on',!!o);if(o){const[k,t,e]=judge(m,c,o);b.className='v '+k;b.textContent=`${t} (${e>=0?'+':''}${(e*100).toFixed(1)}%)`}
  s.disabled=!o||started(m)}}
 
 // true = won, false = lost, null = refunded, undefined = half-time score not in yet. Same rules as footy/bets.py.
-function outcome(c,r){let s=r.score;if(c.startsWith('HT')){if(!r.half)return;s=r.half;c=c.slice(2);c={1:'H',X:'D',2:'A'}[c]||c}
- const[h,a]=s.split('-').map(Number);if(c.startsWith('DNB'))return h===a?null:(h>a)===(c==='DNB1');
+function outcome(c,r){const[h,a]=r.score.split('-').map(Number),k=c.slice(0,2),x=c.slice(2),R={1:'H',X:'D',2:'A'};
+ if(c.includes('_'))return c.split('_').every(y=>outcome(y,r));
+ if(['HT','HF','WE','MH'].includes(k)){if(!r.half)return;const[p,q]=r.half.split('-').map(Number),h2=h-p,a2=a-q;
+  if(k==='HT')return outcome(R[x]||x,{score:r.half});if(k==='HF')return outcome(R[x[0]],{score:r.half})&&outcome(R[x[1]],r);
+  if(k==='WE')return(x[0]==='1'?p>q||h2>a2:p<q||h2<a2)===(x[1]==='Y');
+  const d=p+q-h2-a2;return x==='1'?d>0:x==='2'?d<0:d===0}
+ if(k==='T1'||k==='T2')return outcome(x,{score:(k==='T1'?h:a)+'-0'});
+ if(k==='WN')return(x[0]==='1'?h>0&&a===0:a>0&&h===0)===(x[1]==='Y');
+ if(k==='MG'){const g=x[0]==='1'?h-a:a-h;return x==='X'?g===0:x[2]==='1'?g===1:g>=2}
+ if(k==='CS')return x==='O'?!D.groups['Correct score'].some(([y])=>y==='CS'+h+'-'+a):x===h+'-'+a;
+ if(c==='ODD'||c==='EVEN')return((h+a)%2===1)===(c==='ODD');
+ if(c.startsWith('DNB'))return h===a?null:(h>a)===(c==='DNB1');
  if(/^[OU]\d/.test(c))return(h+a>+c.slice(1))===(c[0]==='O');
  return{H:h>a,D:h===a,A:h<a,'1X':h>=a,12:h!==a,X2:h<=a,GG:h>0&&a>0,NG:!h||!a}[c]}
 const settle=b=>{const r=D.results.find(r=>r.home===b.home&&r.away===b.away&&Math.abs(new Date(r.date)-new Date(b.date))<=4*864e5);
  if(!r)return null;const w=outcome(b.pick,r);if(w===undefined)return null;return{score:r.score+(r.half?` (half time ${r.half})`:''),word:w===null?'Refunded':w?'Won':'Lost',pnl:w===null?0:w?b.odds-1:-1}};
 function drawBets(){const s=bets.map(b=>({b,r:settle(b)})).sort((x,y)=>y.b.at-x.b.at),done=s.filter(x=>x.r),tot=done.reduce((a,x)=>a+x.r.pnl,0);
  $('where').textContent=(mem?'Saved in this browser only.':'Private to your own Claude account, on any computer you sign in on.')+(done.length?` ${done.length} finished, ${sg(tot)} units.`:'')+' Each practice bet counts as 1 unit, with no money.';
- $('bets').innerHTML=s.length?s.map(({b,r})=>`<div class="bet"><div><b>${esc(b.home)} v ${esc(b.away)}</b><div class="mute">${esc(name(b.pick))} at ${f2(b.odds)}. ${r?`${r.word} ${sg(r.pnl)}, score ${esc(r.score)}`:'Waiting for the result'}</div></div><button class="a" data-del="${esc(b.id)}" aria-label="Remove practice bet on ${esc(b.home)} v ${esc(b.away)}">Remove</button></div>`).join(''):'<p>None yet. Pick a match above and press “Save practice bet”.</p>'}
+ $('bets').innerHTML=s.length?s.map(({b,r})=>`<div class="bet"><div><b>${esc(b.home)} v ${esc(b.away)}</b><div class="mute">${esc(teams(name(b.pick),b))} at ${f2(b.odds)}. ${r?`${r.word} ${sg(r.pnl)}, score ${esc(r.score)}`:'Waiting for the result'}</div></div><button class="a" data-del="${esc(b.id)}" aria-label="Remove practice bet on ${esc(b.home)} v ${esc(b.away)}">Remove</button></div>`).join(''):'<p>None yet. Pick a match above and press “Save practice bet”.</p>'}
 
 const keep=()=>{if(mem)try{localStorage.setItem('practice-bets',JSON.stringify(bets))}catch{}};
 const say=t=>{const e=$('said');if(e)e.textContent=t};
@@ -109,7 +129,7 @@ async function save(i){const m=D.matches[cur],odds=num(typed[cur][i]||'');if(!od
  const b={id:'b'+Date.now()+i,at:Date.now(),date:m.date,home:m.home,away:m.away,pick:i,odds};
  bets.push(b);drawBets();
  if(col)try{await col.doc(b.id).set(b)}catch{bets=bets.filter(x=>x.id!==b.id);drawBets();return say('That did not save. Please try again.')}
- else keep();say(`Saved: ${name(i)} at ${f2(odds)}.`)}
+ else keep();say(`Saved: ${teams(name(i),m)} at ${f2(odds)}.`)}
 async function del(id){const old=bets;bets=bets.filter(b=>b.id!==id);drawBets();
  if(col)try{await col.doc(id).delete()}catch{bets=old;drawBets()}else keep()}
 
@@ -136,11 +156,13 @@ function lead(){const n=D.matches.length,open=D.matches.filter(m=>!started(m)).l
 
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.i){cur=+b.dataset.i;document.querySelectorAll('.m').forEach((x,i)=>x.setAttribute('aria-pressed',i===cur));panel();if(innerWidth<=760)$('panel').scrollIntoView({block:'start'})}
- else if(b.dataset.g){grp=b.dataset.g;panel();document.querySelector(`[data-g="${grp}"]`).focus()}else if(b.dataset.save)save(b.dataset.save);else if(b.dataset.del)del(b.dataset.del);else if(b.id==='reset'){Object.assign(typed[cur],seed(D.matches[cur]));panel()}});
+ else if(b.dataset.save)save(b.dataset.save);else if(b.dataset.del)del(b.dataset.del);else if(b.id==='reset'){Object.assign(typed[cur],seed(D.matches[cur]));panel()}});
 document.addEventListener('input',e=>{const i=e.target.dataset.o;if(i===undefined)return;typed[cur][i]=e.target.value;verdicts()});
-window.claude?.hot?.snapshot(()=>({home:D?.matches[cur]?.home,odds:typed[cur],grp}));
+document.addEventListener('input',e=>{if(e.target.id==='find'){only=e.target.value;find()}});
+document.addEventListener('toggle',e=>{const g=e.target.dataset?.m;if(g)open[e.target.open?'add':'delete'](g)},true);
+window.claude?.hot?.snapshot(()=>({home:D?.matches[cur]?.home,odds:typed[cur],open:open&&[...open]}));
 const start=async h=>{try{const r=await fetch('data.json');if(!r.ok)throw 0;D=await r.json()}catch{$('lead').textContent='The matches could not be loaded. Please reload the page.';return}
- const at=D.matches.findIndex(m=>h?.home?m.home===h.home:!started(m));cur=Math.max(at,0);if(D.groups[h?.grp])grp=h.grp;
+ const at=D.matches.findIndex(m=>h?.home?m.home===h.home:!started(m));cur=Math.max(at,0);open=new Set((h?.open||Object.keys(D.groups).slice(0,3)).filter(g=>D.groups[g]));
  if(at>=0&&h?.odds)typed[cur]=Array.isArray(h.odds)?Object.fromEntries(h.odds.map((o,i)=>[K[i],o])):{...h.odds};
  try{bets=JSON.parse(localStorage.getItem('practice-bets'))||[]}catch{}
  lead();list();panel();record();drawBets();connect()};

@@ -6,6 +6,8 @@ and add up its cells. So every number on a match agrees with every other one: do
 exactly home plus draw, both teams to score comes from the same scorelines as over 2.5, and so on.
 
 Half time uses the same expected goals times the share of goals scored before the break, learned from past seasons.
+Bets that need both halves (half-time/full-time, win either half) come from one bigger table, chance of every half-time
+score together with every full-time score, which adds up to both of the tables above.
 Accuracy on unseen seasons: reports/markets.md.
 """
 from __future__ import annotations
@@ -44,6 +46,25 @@ def grid(lh, la, rho) -> np.ndarray:
 
 def _sum(m, mask):
     return (m * mask).sum((1, 2))
+
+
+# Every possible (half-time home, half-time away, full-time home, full-time away): nobody loses goals after the break.
+PATHS = np.array([(h, a, hg, ag) for hg in _G for ag in _G for h in range(hg + 1) for a in range(ag + 1)])
+_HALF_CELL, _FULL_CELL = PATHS[:, 0] * N + PATHS[:, 1], PATHS[:, 2] * N + PATHS[:, 3]
+_AFTER_CELL = (PATHS[:, 2] - PATHS[:, 0]) * N + PATHS[:, 3] - PATHS[:, 1]
+_BY_HALF, _BY_FULL = np.eye(N * N)[_HALF_CELL], np.eye(N * N)[_FULL_CELL]
+
+
+def join_halves(half: np.ndarray, after: np.ndarray, full: np.ndarray, iters: int = 12) -> np.ndarray:
+    """Chance of each row of PATHS, shape (matches, paths).
+
+    Starts from first half times second half, then scales in turn to the known half-time and full-time tables."""
+    half, after, full = (x.reshape(len(x), -1) for x in (half, after, full))
+    j = half[:, _HALF_CELL] * after[:, _AFTER_CELL]
+    for _ in range(iters):
+        for by, cell, want in ((_BY_HALF, _HALF_CELL, half), (_BY_FULL, _FULL_CELL, full)):
+            j *= (want / np.clip(j @ by, 1e-300, None))[:, cell]
+    return j
 
 
 def fit_grid(p: np.ndarray, over25: np.ndarray, iters: int = 25) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -108,6 +129,10 @@ class HalfTime:
     def grid(self, lh, la) -> np.ndarray:
         return grid(np.asarray(lh) * self.home, np.asarray(la) * self.away, np.full(len(np.atleast_1d(lh)), self.rho))
 
+    def after(self, lh, la) -> np.ndarray:
+        """Goals scored after the break."""
+        return grid(np.asarray(lh) * (1 - self.home), np.asarray(la) * (1 - self.away), np.zeros(len(np.atleast_1d(lh))))
+
 
 def _logit(p):
     p = np.clip(np.asarray(p, float), 1e-4, 1 - 1e-4)
@@ -151,4 +176,5 @@ class SideMarkets:
             for mask, want in ((_BTTS, both), (1 - _BTTS, 1 - both), (_OVER, over), (1 - _OVER, 1 - over),
                                (_HOME, p[:, 0]), (_DRAW, p[:, 1]), (_AWAY, p[:, 2])):
                 m = m * (1 + mask * (want / np.clip(_sum(m, mask), 1e-9, None) - 1)[:, None, None])
-        return {"full": m, "half": self.half.grid(lh, la), "xg": np.column_stack([lh, la]), "sharp_over": sharp_over}
+        half = self.half.grid(lh, la)
+        return {"full": m, "half": half, "paths": join_halves(half, self.half.after(lh, la), m), "xg": np.column_stack([lh, la]), "sharp_over": sharp_over}
