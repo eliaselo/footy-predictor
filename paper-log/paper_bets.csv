@@ -12,3 +12,5 @@ logged_at,date,league,home,away,pick,odds,book,stake,model_fair_odds,status,scor
 2026-12-18 14:49,2026-12-20,Premier League,Arsenal,Man United,A,8.0,best price,2.28,7.52,settled,3-2,False,-2.28,7.6,7.687402210971144,0.040663644291010215
 2026-12-18 14:49,2026-12-18,Serie A,Lecce,Inter,A,1.32,best price,20.0,1.27,settled,1-5,True,6.400000000000001,1.29,1.2974357041466318,0.017391455916661025
 2026-12-18 14:49,2026-12-20,Serie A,Venezia,Monza,D,3.5,best price,5.83,3.31,settled,1-2,False,-5.83,3.4,3.4344141170669342,0.019096672881451227
+2027-01-01 14:51,2027-01-02,Serie A,Monza,Milan,H,5.0,best price,2.14,4.83,open,,,,,,
+2027-01-01 14:51,2027-01-02,La Liga,Espanol,Barcelona,A,1.2,best price,20.0,1.16,open,,,,,,
