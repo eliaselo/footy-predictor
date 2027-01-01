@@ -11,9 +11,12 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import json
+
 import numpy as np
 import pandas as pd
 
+from . import bets
 from .data import load_results
 from .odds import shin
 
@@ -23,6 +26,30 @@ PICKS = ROOT / "reports" / "picks.csv"
 COLS = ["logged_at", "date", "league", "home", "away", "pick", "odds", "book", "stake", "model_fair_odds",
         "status", "score", "won", "pnl", "close_odds", "close_fair_odds", "clv"]
 PICK_NAMES = {"H": 0, "D": 1, "A": 2}
+
+
+def fair_odds(row, pick: str) -> float:
+    """Our fair price for any bet code, from a picks.csv row."""
+    if pick in PICK_NAMES:
+        return float(row["fair H/D/A"].split(" / ")[PICK_NAMES[pick]])
+    saved = row.get("bets")
+    if not isinstance(saved, str):
+        raise SystemExit("These picks are from before the new bet types. Update picks first.")
+    sel = json.loads(saved)["sel"]
+    if pick not in sel:
+        raise SystemExit("These picks are from before the new bet types. Update picks first.")
+    return round(1 / sel[pick][0], 2)
+
+
+def closing(r, pick: str) -> tuple[float, float]:
+    """(closing odds, fair closing chance) for a bet; NaN where no closing price exists."""
+    p = shin(r[[f"close_{x}" for x in "HDA"]].to_numpy(float))
+    if pick in PICK_NAMES:
+        return float(r[f"close_{pick}"]), p[0][PICK_NAMES[pick]]
+    if pick in ("O2.5", "U2.5") and "close_O" in r:
+        both = shin(np.array([float(r.close_O), float(r.close_U)]))[0]
+        return float(r[f"close_{pick[0]}"]), both[int(pick[0] == "U")]
+    return np.nan, bets._from_result(p).get(pick, [np.nan])[0]
 
 
 def _load() -> pd.DataFrame:
@@ -56,8 +83,8 @@ def _year_date(label: str) -> str:
 
 def add(home: str, away: str, pick: str, odds: float, book: str = "", stake: float = 1.0) -> dict:
     pick = pick.upper()
-    if pick not in PICK_NAMES:
-        raise SystemExit("pick must be H, D or A")
+    if pick not in bets.NAMES:
+        raise SystemExit(f"pick must be one of {', '.join(bets.NAMES)}")
     p = _picks()
     m = p[(p.home.str.lower() == home.lower()) & (p.away.str.lower() == away.lower())]
     if m.empty:
@@ -65,7 +92,7 @@ def add(home: str, away: str, pick: str, odds: float, book: str = "", stake: flo
     if len(m) != 1:
         raise SystemExit(f"Found {len(m)} matches for '{home}' v '{away}' in reports/picks.csv; be more specific.")
     r = m.iloc[0]
-    fair = float(r["fair H/D/A"].split(" / ")[PICK_NAMES[pick]])
+    fair = fair_odds(r, pick)
     row = {"logged_at": datetime.now().strftime("%Y-%m-%d %H:%M"), "date": _year_date(r.date), "league": r.league,
            "home": r.home, "away": r.away, "pick": pick, "odds": odds, "book": book, "stake": stake,
            "model_fair_odds": fair, "status": "open"}
@@ -113,15 +140,16 @@ def settle() -> int:
         if m.empty:
             continue
         r = m.iloc[0]
-        k = PICK_NAMES[b.pick]
-        won = int(r.result) == k
-        close = r[[f"close_{x}" for x in "HDA"]].to_numpy(float)
-        fair_p = shin(close)[0][k] if np.all(np.isfinite(close)) else np.nan
+        try:
+            won = bets.outcome(b.pick, r.hg, r.ag, r.get("hthg"), r.get("htag"))
+        except ValueError:
+            continue  # half-time score not published yet
+        close, fair_p = closing(r, b.pick)
         log.at[i, "status"] = "settled"
         log.at[i, "score"] = f"{r.hg}-{r.ag}"
-        log.at[i, "won"] = won
-        log.at[i, "pnl"] = b.stake * (b.odds - 1) if won else -b.stake
-        log.at[i, "close_odds"] = close[k]
+        log.at[i, "won"] = "refund" if won is None else won
+        log.at[i, "pnl"] = 0.0 if won is None else b.stake * (b.odds - 1) if won else -b.stake
+        log.at[i, "close_odds"] = close
         log.at[i, "close_fair_odds"] = 1 / fair_p if np.isfinite(fair_p) else np.nan
         log.at[i, "clv"] = b.odds * fair_p - 1 if np.isfinite(fair_p) else np.nan
         n += 1

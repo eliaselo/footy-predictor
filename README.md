@@ -1,6 +1,6 @@
 # footy: football match prediction and value finder (personal use)
 
-Predicts 1X2 and over/under 2.5 probabilities for the top 5 European leagues
+Predicts the result, goals, half time, double chance, draw no bet and both teams to score for the top 5 European leagues
 (Premier League, La Liga, Bundesliga, Serie A, Ligue 1), compares them with
 bookmaker odds, and flags bets where the price is higher than the fair price.
 
@@ -32,6 +32,16 @@ you trust, such as your home network.
    % of bets that beat the closing price, simulated profit and a per-bookmaker table, plus a plain
    verdict once you have 100+ bets.
 
+**Goals, half time and other bet types**
+
+Open a match to see the likeliest full-time and half-time scores, then our chance and fair odds for **every option** in
+18 bet types: both teams to score, double chance, total goals, half-time result and goals, half-time/full-time, odd or
+even, draw no bet, result with goals, win either half, team goals, winning margin, correct score and more. Pick a bet,
+type the odds you see and tap *Check this bet*; it can be logged as a paper bet and settles by itself. Draw no bet is
+refunded on a draw. Only double chance, draw no bet and over/under 2.5 have a sharp price to compare with, so the other
+extra bets are never marked as value.
+Accuracy on unseen seasons: [reports/markets.md](reports/markets.md) (`python -m footy markets` rebuilds it).
+
 **Automatic bookmaker odds (optional, free)**
 
 The app can fetch 1X2 odds from Betika, Mozzart and SportyBet (also Betway, 22Bet, 1xBet) through
@@ -54,6 +64,13 @@ fetches odds, and *Get bookmaker odds now* refreshes them.
 Paper bets go in `bets/paper_bets.csv`, the same log the `track` commands use. Settings (bankroll,
 minimum edge, usual bookmaker) are on the Update tab. `python -m footy app --phone` opens it to
 your Wi-Fi; `--port 8080` changes the port.
+
+## Web page version (open it on any computer)
+
+`webpage/index.html` is a practice-only page with the same fair odds, odds check and practice bets, plus the track
+record. It needs no install. `python -m footy download && python -m footy export-web --log paper-log/paper_bets.csv`
+writes its numbers to `webpage/data.json` (run `backtest` once first), then both files are published together. It
+never reads the settings file, so the OddsPapi key can't end up in it.
 
 ## Quick start (command line)
 
@@ -93,10 +110,21 @@ Options: `picks --bankroll 5000 --min-edge 0.05`.
 | Data | `footy/data.py` | football-data.co.uk CSVs: results, opening and closing odds (Pinnacle, else Betfair exchange, else average), Bet365 and best price |
 | Fair odds | `footy/odds.py` | Shin's method removes the bookmaker margin (better than simple normalising for favourite-longshot bias) |
 | Dixon-Coles | `footy/dixon_coles.py` | Poisson goals model with attack/defence ratings, home advantage, low-score correction, exponential time decay (half-life about a year), ridge shrinkage |
+| Goals + shots ratings | `footy/ratings.py` | Two more Dixon-Coles fits per league: goals with a long memory, and shots turned into expected goals with a short memory. Second divisions are included so promoted teams are rated on real matches |
 | Elo | `footy/elo.py` | Goal-difference Elo, season-to-season regression, promoted teams start below average |
-| Blend + calibration | `footy/blend.py` | Multinomial logistic regression on log-probabilities (a log-linear pool). Trained only on earlier seasons' out-of-sample predictions |
+| Blend + calibration | `footy/blend.py` | Multinomial logistic regression on log-probabilities (a log-linear pool). Trained only on earlier seasons' out-of-sample predictions. The app's final number starts from the sharp market's fair odds and lets the ratings nudge them |
+| Goals, half time, side bets | `footy/markets.py`, `footy/bets.py` | Finds the expected goals that reproduce the app's result chances and the sharp over/under 2.5 price, builds one table of scorelines, and reads every bet from it. Half time uses the share of goals scored before the break, learned from past seasons, and a joined half-time and full-time table covers bets that need both |
 | Extra models (optional) | `footy/ensemble.py` | From the open-source [penaltyblog](https://github.com/martineastwood/penaltyblog) library: bivariate Poisson, negative binomial, Weibull copula goal models; Massey, Colley and pi ratings. Plus recent-form features (goals, shots, shots on target, points), an idea borrowed from mhaythornthwaite/Football_Prediction_Project (MIT) |
 | Backtest | `footy/backtest.py` | Weekly refits, log loss / Brier / RPS, value-bet simulation with quarter Kelly (max 2% stake), ROI with bootstrap CI, closing line value (CLV) |
+
+## Upgrade of 26 Dec 2026 (model v3)
+
+The app now uses the goals + shots ratings and the market-anchored blend. The model alone went from 0.9894 to 0.9844
+log loss, and the number the app shows from 0.9731 to 0.9719 (market 0.9721). It names the right result 53.7% of the
+time. Details, rejected ideas and the realistic ceiling: [reports/research_2026-12-26.md](reports/research_2026-12-26.md).
+After updating the code, run `download` and `backtest` once (or tap Update picks, which retrains by itself).
+
+The section below describes the earlier versions (v1 and v2).
 
 ## Honest results (Aug 2019 to Dec 2026, 13,115 matches)
 
@@ -126,7 +154,7 @@ The bigger ensemble is a little more accurate than v1 (and its raw bets lose
 less: -9% instead of -11% at Bet365), but the gap to the market barely moves,
 and blending it with the market is *worse* than the market alone. The extra
 goal models are near-copies of Dixon-Coles, so they add little new information.
-`picks` therefore still uses the simpler v1 + market blend.
+`picks` therefore did not adopt it.
 
 **What this means**
 
@@ -150,7 +178,7 @@ every bet with the closing odds. If your average CLV is positive after
 
 ## Next steps (from the research plan)
 
-- Over/under and Asian handicap value (Dixon-Coles already gives the score matrix)
+- Asian handicap
 - xG-based ratings (Understat/FBref) instead of goals only
 - Lineup/injury adjustments close to kickoff
 - Add Kenyan bookmaker odds as the bet price automatically
