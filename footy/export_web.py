@@ -132,7 +132,8 @@ def kept(previous: str | None, now: list[dict], at: pd.Timestamp) -> list[dict]:
     if not previous or not Path(previous).exists():
         return []
     old = json.loads(Path(previous).read_text())
-    have = {(m["date"], m["home"], m["away"]) for m in now}
+    # A match that has started keeps its chances from before kick-off, even if today's fixtures still list it.
+    have = {(m["date"], m["home"], m["away"]) for m in now if not m.get("kickoff") or pd.Timestamp(m["kickoff"]) > at}
     out = []
     for m in old["matches"]:
         ko = pd.Timestamp(m["kickoff"]) if m.get("kickoff") else None
@@ -199,7 +200,9 @@ def export(log: str | None = None, previous: str | None = None) -> dict:
     results, at = load_results(), pd.Timestamp.now("UTC")
     played = pd.concat([results, load_feeders()], ignore_index=True)
     ms = matches(results, oos)
-    ms = kept(previous, ms, at) + ms
+    old = kept(previous, ms, at)
+    done = {(m["date"], m["home"], m["away"]) for m in old}
+    ms = old + [m for m in ms if (m["date"], m["home"], m["away"]) not in done]
     for m in ms:
         m.update(background(played, m["home"], m["away"], m["date"]))
     acc = [*accuracy(oos), surest_accuracy(oos)]

@@ -53,9 +53,10 @@ def test_kept_matches_were_predicted_before_kickoff(tmp_path):
         m("fine", "2027-01-01T20:00Z"), m("late", "2027-01-01T11:00Z"), m("future", "2027-01-03T20:00Z"),
         m("again", "2027-01-01T20:00Z"), m("older", "2026-12-30T20:00Z", predicted="2026-12-30T09:00Z"),
         m("too old", "2026-12-20T20:00Z", predicted="2026-12-20T09:00Z")]}))
-    got = ew.kept(str(f), [m("again", "2027-01-01T20:00Z")], pd.Timestamp("2027-01-02T10:00Z"))
-    assert [x["home"] for x in got] == ["fine", "older"]
-    assert got[0]["predicted"] == "2027-01-01T12:00Z" and got[1]["predicted"] == "2026-12-30T09:00Z"
+    # "again" has started: its chances from before kick-off win over today's. "future" has not: today's win.
+    got = ew.kept(str(f), [m("again", "2027-01-01T20:00Z"), m("future", "2027-01-03T20:00Z")], pd.Timestamp("2027-01-02T10:00Z"))
+    assert [x["home"] for x in got] == ["fine", "again", "older"]
+    assert got[0]["predicted"] == "2027-01-01T12:00Z" and got[2]["predicted"] == "2026-12-30T09:00Z"
     assert ew.kept(None, [], pd.Timestamp("2027-01-02T10:00Z")) == []
 
 

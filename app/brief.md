@@ -20,12 +20,16 @@ You are being given a finished, working web app in one HTML file. Please turn it
 
 ## Where the matches come from
 
-The chances are calculated by a separate program that is not part of this app. It writes one file, `matches.json`, and the app only reads it.
+The chances are calculated by a separate program that is not part of this app. It writes one file, and the app only reads it. The newest version is always at this public address:
 
-- A copy is at the very end of this document. Save it beside `index.html`. It is long, so copy it out of this document with a script. Never retype, shorten or "tidy" it, because a changed digit is a wrong prediction.
-- It is a snapshot. It covers only the days in it, and the predictions do not update by themselves yet.
-- I may give you a web address later that always holds the newest file. Put that address in `LIVE_MATCHES` at the bottom of the code. The app then checks it each time it opens, and keeps the last copy for when there is no internet. Nothing else needs to change. If the browser is not allowed to read that address, read it on the server and pass it on.
-- Until then, tell people plainly when the matches have all started. The code already does this. Always show when the chances were updated and how old the odds are.
+`{{LIVE}}`
+
+- It is rebuilt four times a day. It needs no key and can be read straight from a browser. The address is already in the code as `LIVE_MATCHES`. Keep it there.
+- The app loads it each time it opens. Also load it again when the person comes back to the app after an hour or more, and add a small "Refresh" button.
+- If the browser is not allowed to read that address, read it on the server and pass it on. Do not keep an old copy for more than an hour.
+- A starting copy is at the very end of this document. Save it beside `index.html` as `matches.json`, for when the address cannot be reached. It is long, so copy it out with a script. Never retype, shorten or "tidy" it, because a changed digit is a wrong prediction. If you cannot copy it exactly, leave it out and use the address alone.
+- The app uses whichever copy is newest, and keeps the last one for when there is no internet.
+- Always show when the chances were updated and how old the odds are. The code already does this.
 - Nothing changes during a match. Do not add a "live" label or live scores.
 
 What is in the file:

@@ -2,15 +2,16 @@
 
   python app/build.py data.json out.md     # data.json comes from `python -m footy export-web`
 
-Nothing is published. The page reads matches.json beside it, or a live address once one is put in LIVE_MATCHES.
+The page reads the live file that .github/workflows/app-matches.yml publishes, and falls back to the copy beside it.
 """
 import json
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LOAD = """// Address of the live match file. Empty for now: the app then uses the matches.json that came with it.
-const LIVE_MATCHES='';
+LIVE = "https://raw.githubusercontent.com/eliaselo/footy-predictor/app-data/matches.json"
+LOAD = """// Address of the live match file, rebuilt four times a day.
+const LIVE_MATCHES='%s';
 const good=d=>d&&Array.isArray(d.matches)&&d.groups&&d.list&&d.updated;
 async function get(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
  try{const r=await fetch(u,{signal:c.signal,cache:'no-cache'}),d=r.ok?await r.json():null;return good(d)?d:null}catch{return null}finally{clearTimeout(t)}}
@@ -19,7 +20,7 @@ async function load(){let old=null;try{old=JSON.parse(localStorage.getItem('matc
  const all=[...await Promise.all([LIVE_MATCHES,'matches.json'].filter(Boolean).map(get)),old].filter(good).sort((a,b)=>b.updated.localeCompare(a.updated));
  if(all[0])try{localStorage.setItem('matches',JSON.stringify(all[0]))}catch{}return all[0]||null}
 const start=async()=>{const h=null;D=await load();if(!D){$('lead').textContent='The matches could not be loaded. Check your internet and open the app again.';return}
-"""
+""" % LIVE
 
 
 def cut(s, a, b, new):
@@ -60,7 +61,7 @@ def main(src, out):
     data = lean(json.loads(Path(src).read_text()))
     page = standalone((HERE.parent / "webpage" / "index.html").read_text())
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    text = (HERE / "brief.md").read_text() + "```html\n" + page.strip() + "\n```\n\n## The match file\n\n" \
+    text = (HERE / "brief.md").read_text().replace("{{LIVE}}", LIVE) + "```html\n" + page.strip() + "\n```\n\n## The match file\n\n" \
         "Save this as `matches.json` beside `index.html`.\n\n```json\n" + body + "\n```\n"
     Path(out).write_text(text)
     print(out, len(text.encode()), "bytes;", len(data["matches"]), "matches")
