@@ -1,0 +1,63 @@
+# Keeps the phone app's match file fresh: new matches, chances and results, four times a day.
+# On main it publishes to the branch app-data, which holds only that file. On a pull request it only checks.
+name: Update the app's matches
+on:
+  schedule:
+    - cron: "17 3,9,15,21 * * *"  # UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["footy/**", "requirements.txt", ".github/workflows/app-matches.yml"]
+  pull_request:
+    paths: ["footy/**", "app/**", "requirements.txt", ".github/workflows/app-matches.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: app-matches-${{ github.ref }}
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RAW: https://raw.githubusercontent.com/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -q -r requirements.txt
+      - if: github.event_name == 'pull_request'
+        run: python -m pytest -q
+      # Past seasons never change, so only this season is downloaded again.
+      - uses: actions/cache@v6
+        with:
+          path: data/raw
+          key: raw-${{ github.run_id }}
+          restore-keys: raw-
+      - run: python -m footy download
+      - run: python -m footy backtest > /dev/null
+      - name: Make the match file
+        run: |
+          curl -fsS "$RAW/app-data/matches.json" -o previous.json || echo "No earlier file yet"
+          curl -fsS "$RAW/claude/project-thread-p65ts8/paper-log/paper_bets.csv" -o log.csv || echo "No practice log"
+          python -m footy export-web --log log.csv --previous previous.json
+      - name: Check it
+        run: |
+          python - <<'PY'
+          import json
+          d = json.load(open("webpage/data.json"))
+          assert d["results"] and d["groups"] and d["list"] and d["accuracy"], "match file is incomplete"
+          for m in d["matches"]:
+              assert abs(sum(m["p"]) - 1) < 0.01, m
+          print(len(d["matches"]), "matches, odds from", d["oddsFrom"])
+          PY
+      - name: Publish
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir out && cp webpage/data.json out/matches.json && cd out
+          git init -q -b app-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add matches.json && git commit -qm "Matches updated $(date -u +%FT%H:%MZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" app-data
