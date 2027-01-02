@@ -188,7 +188,7 @@ def cmd_app(a):
 
 def cmd_export_web(a):
     from .export_web import export
-    export(a.log)
+    export(a.log, a.previous)
 
 
 def main(argv=None):
@@ -227,6 +227,7 @@ def main(argv=None):
     ap.set_defaults(fn=cmd_app)
     ew = sub.add_parser("export-web", help="write webpage/data.json for the shareable web page")
     ew.add_argument("--log", help="practice-bet CSV to show as the track record")
+    ew.add_argument("--previous", help="data.json now on the page; keeps its finished matches for a week")
     ew.set_defaults(fn=cmd_export_web)
     a = p.parse_args(argv)
     a.fn(a)
