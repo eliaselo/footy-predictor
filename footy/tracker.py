@@ -121,6 +121,33 @@ def add_picks(book: str = "best price", stake: float | None = None) -> int:
     return n
 
 
+def _close(log: pd.DataFrame, i, won: bool | None) -> None:
+    """Mark bet i as finished."""
+    b = log.loc[i]
+    log.at[i, "status"] = "settled"
+    log.at[i, "won"] = "refund" if won is None else won
+    log.at[i, "pnl"] = 0.0 if won is None else b.stake * (b.odds - 1) if won else -b.stake
+
+
+def needs_first(b) -> bool:
+    """True for a finished match where only a person can say who scored first."""
+    return b["status"] == "open" and str(b["pick"]).startswith("FG") and isinstance(b["score"], str)
+
+
+def set_first(home: str, away: str, date: str, team: str) -> int:
+    """Settle the open first-goal bets on a finished match. team: "1" home or "2" away scored first."""
+    if team not in ("1", "2"):
+        raise SystemExit("team must be 1 (home) or 2 (away)")
+    log, n = _load(), 0
+    for i, b in log[(log.home == home) & (log.away == away) & (log.date == date)].iterrows():
+        if needs_first(b):
+            hg, ag = (int(x) for x in b.score.split("-"))
+            _close(log, i, bets.outcome(b.pick, hg, ag, first=team))
+            n += 1
+    _save(log)
+    return n
+
+
 def settle() -> int:
     """Fill in results and closing odds for open bets whose matches are in the downloaded results."""
     log = _load()
@@ -137,14 +164,14 @@ def settle() -> int:
             continue
         r = m.iloc[0]
         try:
-            won = bets.outcome(b.pick, r.hg, r.ag, r.get("hthg"), r.get("htag"))
-        except ValueError:
-            continue  # half-time score not published yet
+            won = bets.outcome(b.pick, r.hg, r.ag, *(r.get(c, np.nan) for c in ("hthg", "htag", "hc", "ac")))
+        except ValueError:  # half-time score or corners not published yet, or the scores don't show who scored first
+            if b.pick.startswith("FG") and pd.notna(r.get("hthg")):
+                log.at[i, "score"] = f"{r.hg}-{r.ag}"  # the My bets page then asks who scored first
+            continue
         close, fair_p = closing(r, b.pick)
-        log.at[i, "status"] = "settled"
+        _close(log, i, won)
         log.at[i, "score"] = f"{r.hg}-{r.ag}"
-        log.at[i, "won"] = "refund" if won is None else won
-        log.at[i, "pnl"] = 0.0 if won is None else b.stake * (b.odds - 1) if won else -b.stake
         log.at[i, "close_odds"] = close
         log.at[i, "close_fair_odds"] = 1 / fair_p if np.isfinite(fair_p) else np.nan
         log.at[i, "clv"] = b.odds * fair_p - 1 if np.isfinite(fair_p) else np.nan

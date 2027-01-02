@@ -59,6 +59,7 @@ def recent_results(results: pd.DataFrame, days: int = 45) -> list[dict]:
     fair = shin(r[[f"close_{k}" for k in "HDA"]].to_numpy(float))
     return [{"date": x.date.strftime("%Y-%m-%d"), "home": x.home, "away": x.away, "score": f"{x.hg}-{x.ag}",
              "half": f"{x.hthg:.0f}-{x.htag:.0f}" if pd.notna(getattr(x, "hthg", None)) and pd.notna(x.htag) else None,
+             "corners": f"{x.hc:.0f}-{x.ac:.0f}" if pd.notna(getattr(x, "hc", None)) and pd.notna(x.ac) else None,
              "result": "HDA"[int(x.result)], "close": [_r(1 / p, 3) for p in f]}
             for x, f in zip(r.itertuples(), fair)]
 

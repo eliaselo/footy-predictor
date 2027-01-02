@@ -1,8 +1,8 @@
 """Every bet type the app can price, how each one is settled, and how often its predictions came true.
 
 A bet is a short code (H, 1X, O2.5, HTX ...). Prices come from markets.SideMarkets. "Sharp" is the fair price from
-the sharpest bookmaker's own odds. Only some bets have one: both teams to score and half-time bets don't, so for
-those the app shows its own number and never calls a price value.
+the sharpest bookmaker's own odds. Only some bets have one: both teams to score, half-time, first-goal and corner bets
+don't, so for those the app shows its own number and never calls a price value.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from . import markets as mk
+from . import corners as cr, markets as mk
 
 LINES, HALF_LINES, TEAM_LINES = (0.5, 1.5, 2.5, 3.5, 4.5), (0.5, 1.5, 2.5), (0.5, 1.5, 2.5)
 SCORES = [(1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2), (0, 0), (1, 1), (2, 2), (3, 3),
@@ -51,9 +51,13 @@ GROUPS = {
                               "WN2Y": "Away wins, home scores 0", "WN2N": "Any other away result"},
     "Winning margin": {"MG1B1": "Home by 1", "MG1B2": "Home by 2 or more", "MGX": "Draw", "MG2B1": "Away by 1", "MG2B2": "Away by 2 or more"},
     "Half with most goals": {"MH1": "First half", "MHX": "Same in both", "MH2": "Second half"},
+    "First team to score": {"FG1": "Home scores first", "FGX": "No goals", "FG2": "Away scores first"},
+    "Total corners over / under": {f"CR{s}{x}": f"{w} {x} corners" for x in cr.LINES for s, w in (("O", "Over"), ("U", "Under"))},
+    "Most corners": {"CR1": "Home takes more corners", "CRX": "Same number", "CR2": "Away takes more corners"},
     "Correct score": {**{f"CS{h}-{a}": f"{h}-{a}" for h, a in SCORES}, "CSO": "Any other score"},
 }
 NAMES = {code: name for g in GROUPS.values() for code, name in g.items()}
+GOAL_BETS = [c for c in NAMES if c[:2] != "CR"]  # priced from the scorelines; corners have their own model
 
 
 def _from_result(p: np.ndarray) -> dict[str, np.ndarray]:
@@ -64,11 +68,28 @@ def _from_result(p: np.ndarray) -> dict[str, np.ndarray]:
 
 @lru_cache(maxsize=1)
 def _payoffs() -> tuple[np.ndarray, np.ndarray]:
-    """1 where a bet wins and 1 where it is refunded, for each row of markets.PATHS and each code in NAMES.
+    """How often a bet wins and how often it is refunded, for each row of markets.PATHS and each code in GOAL_BETS.
 
-    Built with outcome(), so a bet is always priced by the same rule that settles it."""
-    res = [[outcome(c, hg, ag, h, a) for c in NAMES] for h, a, hg, ag in mk.PATHS.tolist()]
-    return np.array([[r is True for r in x] for x in res], float), np.array([[r is None for r in x] for x in res], float)
+    Built with outcome(), so a bet is always priced by the same rule that settles it. Who scored first is the one
+    thing a path can leave open, so those bets get a share."""
+    def one(c, h, a, hg, ag):
+        return first_goal(hg, ag, h, a)["1X2".index(c[2])] if c[:2] == "FG" else outcome(c, hg, ag, h, a)
+
+    res = [[one(c, *path) for c in GOAL_BETS] for path in mk.PATHS.tolist()]
+    return np.array([[r or 0 for r in x] for x in res], float), np.array([[r is None for r in x] for x in res], float)
+
+
+def first_goal(hg, ag, hthg=np.nan, htag=np.nan) -> tuple[float, float, float]:
+    """Chance that home scored first, nobody scored, away scored first, given the half-time and full-time scores.
+
+    Usually certain: 1-0 at the break means home did. If both teams scored in the half with the first goal, the order
+    isn't in the scores; every order is taken as equally likely, so 2-1 gives home two chances in three."""
+    if hg + ag == 0:
+        return 0.0, 1.0, 0.0
+    if hg > 0 and ag > 0 and (pd.isna(hthg) or pd.isna(htag)):
+        raise ValueError("no half-time score")
+    h, a = (hthg, htag) if hg > 0 and ag > 0 and hthg + htag > 0 else (hg, ag)
+    return h / (h + a), 0.0, a / (h + a)
 
 
 def chances(p: np.ndarray, sharp: np.ndarray, out: dict) -> tuple[dict, dict]:
@@ -76,7 +97,7 @@ def chances(p: np.ndarray, sharp: np.ndarray, out: dict) -> tuple[dict, dict]:
     pays, refunds = _payoffs()
     # Adding up the paths on which a bet wins; when the stake can come back, only the other paths count.
     q = np.clip(out["paths"] @ pays / (1 - out["paths"] @ refunds), 1e-4, 1)
-    ours = {**dict(zip(NAMES, q.T)), **_from_result(p)}
+    ours = {**dict(zip(GOAL_BETS, q.T)), **_from_result(p), **out["corners"]}
     known = _from_result(sharp)
     known["O2.5"] = out["sharp_over"]
     known["U2.5"] = 1 - known["O2.5"]
@@ -95,13 +116,26 @@ def cards(p: np.ndarray, sharp: np.ndarray, out: dict) -> list[dict]:
     def r(x):
         return round(float(x), 4) if np.isfinite(x) else None
 
-    return [{"sel": {c: [r(ours[c][i]), r(known[c][i]) if c in known else None] for c in NAMES},
+    return [{"sel": {c: [r(ours[c][i]), r(known[c][i]) if c in known else None] for c in NAMES if c in ours},
              "scores": _top(out["full"][i]), "half": _top(out["half"][i]), "xg": [r(x) for x in out["xg"][i]]}
             for i in range(len(p))]
 
 
-def outcome(code: str, hg, ag, hthg=np.nan, htag=np.nan) -> bool | None:
-    """True = won, False = lost, None = stake refunded. Raises ValueError if the half-time score is missing."""
+def outcome(code: str, hg, ag, hthg=np.nan, htag=np.nan, hc=np.nan, ac=np.nan, first: str | None = None) -> bool | None:
+    """True = won, False = lost, None = stake refunded. Raises ValueError if the result doesn't settle it yet.
+
+    first: "1" or "2", the team that scored first, for when the scores alone don't show it."""
+    if code[:2] == "CR":
+        if pd.isna(hc) or pd.isna(ac):
+            raise ValueError("no corner counts")
+        return outcome({"1": "H", "X": "D", "2": "A"}.get(code[2:], code[2:]), hc, ac)
+    if code[:2] == "FG":
+        if hg > 0 and ag > 0 and first:
+            return code[2] == first
+        share = first_goal(hg, ag, hthg, htag)["1X2".index(code[2])]
+        if 0 < share < 1:
+            raise ValueError("the scores don't show who scored first")
+        return share == 1
     if code[:2] in ("HT", "HF", "WE", "MH") and (pd.isna(hthg) or pd.isna(htag)):
         raise ValueError("no half-time score")
     if "_" in code:  # two bets that must both win, e.g. H_O2.5
@@ -150,7 +184,9 @@ ANSWERS = [  # (what is asked, codes to choose between)
     ("Home wins a half", ["WE1Y", "WE1N"]), ("Away wins a half", ["WE2Y", "WE2N"]),
     ("Home goals: over or under 1.5", ["T1O1.5", "T1U1.5"]), ("Away goals: over or under 1.5", ["T2O1.5", "T2U1.5"]),
     ("Home wins without conceding", ["WN1Y", "WN1N"]), ("Away wins without conceding", ["WN2Y", "WN2N"]),
-    ("Winning margin", list(GROUPS["Winning margin"])), ("Half with most goals", list(GROUPS["Half with most goals"]))]
+    ("Winning margin", list(GROUPS["Winning margin"])), ("First team to score*", list(GROUPS["First team to score"])),
+    *((f"Corners: over or under {x}", [f"CRO{x}", f"CRU{x}"]) for x in (8.5, 9.5, 10.5)),
+    ("Most corners", list(GROUPS["Most corners"])), ("Half with most goals", list(GROUPS["Half with most goals"]))]
 
 
 def _loss(prob):
@@ -172,7 +208,7 @@ def accuracy(oos: pd.DataFrame) -> pd.DataFrame:
         past, now = oos[oos.season < s], ev[ev.season == s]
         p = now[[f"market_blend_{k}" for k in "HDA"]].to_numpy()
         out = mk.SideMarkets().fit(past).predict(now, p)
-        ours.append(pd.DataFrame(chances(p, p, out)[0], index=now.index)[list(NAMES)])
+        ours.append(pd.DataFrame(chances(p, p, out)[0], index=now.index).reindex(columns=list(NAMES)))
         won.append(_wins(now))
         base = past_wins[past_wins.index.isin(past.index)].mean()
         usual.append(pd.DataFrame([base] * len(now), index=now.index))
@@ -190,7 +226,7 @@ def accuracy(oos: pd.DataFrame) -> pd.DataFrame:
         q, b, y = ours.loc[w.index, codes].to_numpy(), usual.loc[w.index, codes].to_numpy(), w.to_numpy()
         i = np.arange(len(w))
         k = q.shape[1] > 2 and name == "Double chance"  # two of three win each time, so score each as yes/no
-        loss = (lambda z: _loss(np.where(y > 0, z, 1 - z)) if k else _loss((z * y).sum(1)))
+        loss = (lambda z: _loss(np.where(y > 0, z, 1 - z)) if k else float(-(y * np.log(np.clip(z, 1e-9, 1))).sum(1).mean()))
         rows.append({"bet": name, "matches": len(w), "right": y[i, q.argmax(1)].mean(), "said": q.max(1).mean(),
                      "usual": y[i, b.argmax(1)].mean(), "log_loss": loss(q), "base_loss": loss(b)})
     for name, hits, said, us in (("Exact full-time score", score_hits, score_said, score_usual),
@@ -201,24 +237,59 @@ def accuracy(oos: pd.DataFrame) -> pd.DataFrame:
 
 
 def _wins(df: pd.DataFrame) -> pd.DataFrame:
-    """1 / 0 / NaN (refund) per match and code."""
-    keys = list(zip(df.hg, df.ag, df.hthg, df.htag))
-    known = {k: [np.nan if (o := outcome(c, *k)) is None else float(o) for c in NAMES] for k in set(keys)}
-    return pd.DataFrame([known[k] for k in keys], index=df.index, columns=list(NAMES))
+    """1 / 0 / NaN (refund, or no corner counts) per match and code. Who scored first can be a share, see first_goal."""
+    def one(c, *k):
+        o = first_goal(*k)["1X2".index(c[2])] if c[:2] == "FG" else outcome(c, *k)
+        return np.nan if o is None else float(o)
+
+    def corner(c, hc, ac):
+        return np.nan if pd.isna(hc) or pd.isna(ac) else float(outcome(c, 0, 0, hc=hc, ac=ac))
+
+    parts = []
+    for codes, cols, fn in ((GOAL_BETS, ["hg", "ag", "hthg", "htag"], one),
+                            ([c for c in NAMES if c[:2] == "CR"], ["hc", "ac"], corner)):
+        keys = list(df.reindex(columns=cols).itertuples(index=False, name=None))
+        known = {k: [fn(c, *k) for c in codes] for k in set(keys)}
+        parts.append(pd.DataFrame([known[k] for k in keys], index=df.index, columns=codes))
+    return pd.concat(parts, axis=1)
+
+
+def first_goal_check(oos: pd.DataFrame) -> pd.DataFrame:
+    """What the scores prove about the first goal, against what the app expected them to prove."""
+    from .backtest import add_blends
+    ev = add_blends(oos, kinds=("market_blend",)).dropna(subset=["hthg", "htag"])
+    paths = np.array([first_goal(hg, ag, h, a) for h, a, hg, ag in mk.PATHS.tolist()])
+    real = np.array([first_goal(*k) for k in zip(ev.hg, ev.ag, ev.hthg, ev.htag)])
+    said = np.zeros(4)
+    sort = lambda f: np.column_stack([f == 1, ((f > 0) & (f < 1)).any(1)]).astype(float)
+    for s in sorted(ev.season.unique()):
+        now = ev[ev.season == s]
+        out = mk.SideMarkets().fit(oos[oos.season < s]).predict(now, now[[f"market_blend_{k}" for k in "HDA"]].to_numpy())
+        said += (out["paths"] @ sort(paths)).sum(0)
+    return pd.DataFrame({"what the scores show": ["home scored first", "no goals", "away scored first", "not clear"],
+                         "app said": said / len(ev), "happened": sort(real).mean(0)})
 
 
 def report(oos: pd.DataFrame) -> str:
     a = accuracy(oos)
+    f = first_goal_check(oos)
+    for c in ("app said", "happened"):
+        f[c] = (100 * f[c]).map("{:.1f}%".format)
     t = pd.DataFrame({"prediction": a.bet, "matches": a.matches,
                       "right": (100 * a.right).map("{:.1f}%".format), "app said": (100 * a.said).map("{:.1f}%".format),
                       "always the usual answer": (100 * a.usual).map("{:.1f}%".format),
                       "log loss": a.log_loss.map(lambda x: "" if pd.isna(x) else f"{x:.4f}"),
                       "log loss, past averages": a.base_loss.map(lambda x: "" if pd.isna(x) else f"{x:.4f}")})
-    return ("# Goals, half-time and side bets: accuracy\n\n"
+    return ("# Goals, half-time, corners and side bets: accuracy\n\n"
             "Every season predicted by a version trained only on earlier seasons (`python -m footy markets`).\n\n"
             "- **right**: how often the likeliest answer happened. **app said**: the chance it gave that answer. "
             "The two should match.\n- **always the usual answer**: score from giving the most common past answer every time.\n"
             "- Log loss judges the chances themselves; lower is better.\n\n" + t.to_markdown(index=False) + "\n\n"
+            "## First team to score: what could be checked\n\n"
+            "\\* Our data has half-time and full-time scores but not goal times. In most matches they still prove who scored "
+            "first (1-0 at the break, say). Where both teams scored in the same half they don't, so those matches count as a "
+            "share: 2-1 gives home two thirds. The 'right' figure for this bet rests on that assumption. The table below "
+            "doesn't: it compares what the scores prove with what the app expected.\n\n" + f.to_markdown(index=False) + "\n\n"
             "Being right often is not the same as profit: likely bets pay little. None of these has been shown to beat "
-            "a bookmaker. We have no past prices for both teams to score or half-time bets, so those can't be tested "
+            "a bookmaker. We have no past prices for both teams to score, half-time, first-goal or corner bets, so those can't be tested "
             "for profit, and the app never marks them as value.\n")

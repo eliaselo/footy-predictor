@@ -3,7 +3,7 @@
   python -m footy download            # fetch results, odds and upcoming fixtures
   python -m footy backtest            # walk-forward backtest, writes reports/
   python -m footy picks               # predictions + value picks for upcoming fixtures
-  python -m footy markets             # accuracy of goals, half-time and side bets, writes reports/markets.md
+  python -m footy markets             # accuracy of goals, half-time, corners and side bets, writes reports/markets.md
   python -m footy check "Arsenal" "Chelsea" 2.10 3.40 3.60   # compare your bookie's odds to fair odds
   python -m footy track add Arsenal Bournemouth D 4.30 --book SportPesa   # paper-trade a pick
   python -m footy track settle && python -m footy track report            # after the games
@@ -199,7 +199,7 @@ def main(argv=None):
     btp.add_argument("--ensemble", action="store_true",
                      help="also test the extra penaltyblog models, ratings and form features (slower)")
     btp.set_defaults(fn=cmd_backtest)
-    sub.add_parser("markets", help="how accurate the goals, half-time and side bets are").set_defaults(fn=cmd_markets)
+    sub.add_parser("markets", help="how accurate the goals, half-time, corners and side bets are").set_defaults(fn=cmd_markets)
     pk = sub.add_parser("picks")
     pk.add_argument("--bankroll", type=float, default=1000.0)
     pk.add_argument("--min-edge", type=float, default=0.03)

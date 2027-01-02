@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import dixon_coles as dc
+from . import corners, dixon_coles as dc
 from .blend import make_blender
 from .data import DATA_DIR, load_feeders
 from .elo import pre_match_diffs
@@ -17,7 +17,7 @@ OOS_PATH = DATA_DIR / "oos_predictions.csv"
 
 def oos_ready() -> bool:
     """True if the saved training file exists and has the columns the current model needs."""
-    return OOS_PATH.exists() and {"gs_H", "sh_H", "sh_over25", "mkt_O", "hthg"} <= set(pd.read_csv(OOS_PATH, nrows=0).columns)
+    return OOS_PATH.exists() and {"gs_H", "sh_H", "sh_over25", "mkt_O", "hthg", "cr_total"} <= set(pd.read_csv(OOS_PATH, nrows=0).columns)
 
 
 def dc_walk_forward(df: pd.DataFrame, pool: pd.DataFrame, warmup_seasons: int = 1, **dc_kw) -> pd.DataFrame:
@@ -45,6 +45,7 @@ def build_oos(df: pd.DataFrame, feeders: pd.DataFrame | None = None, **dc_kw) ->
     pool = with_feeders(df, load_feeders() if feeders is None else feeders)
     df = df.copy()
     df["elo_diff"] = pre_match_diffs(df)  # top divisions only: a shared Elo pool tested worse
+    df = df.join(corners.rates(df))
     preds = dc_walk_forward(df, pool, **dc_kw)
     out = df.join(preds, how="inner")
     for col in ("open", "close"):
