@@ -68,10 +68,11 @@ your Wi-Fi; `--port 8080` changes the port.
 
 ## Web page version (open it on any computer)
 
-`webpage/index.html` is a practice-only page with the same fair odds, odds check and practice bets, plus the track
-record. It needs no install. `python -m footy download && python -m footy export-web --log paper-log/paper_bets.csv`
+`webpage/index.html` is a practice-only page with a match list by day (likeliest outcome and its chance, for the
+bet type you choose), team form and past meetings, the same fair odds, odds check and practice bets, plus the track record. It needs no install. `python -m footy download && python -m footy export-web --log paper-log/paper_bets.csv`
 writes its numbers to `webpage/data.json` (run `backtest` once first), then both files are published together. It
-never reads the settings file, so the OddsPapi key can't end up in it.
+never reads the settings file, so the OddsPapi key can't end up in it. Add `--previous <the page's current data.json>` to
+keep last week's finished matches, so the page shows which predictions came true.
 
 ## Quick start (command line)
 

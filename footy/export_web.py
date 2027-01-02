@@ -14,9 +14,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 
 from . import backtest as bt, bets, markets as mk
-from .data import DATA_DIR, LEAGUES, load_feeders, load_fixtures, load_results
+from .data import DATA_DIR, FIXTURES_URL, LEAGUES, load_feeders, load_fixtures, load_results
 from .odds import shin
 from .predict import predict_fixtures
 
@@ -35,6 +36,9 @@ LIST = [
     ("Both teams score", "Both teams score", ["GG", "NG"]),
     ("Half-time goals", "Half time: over or under 1.5", ["HTO1.5", "HTU1.5"]),
     ("Half-time result", "Half-time result", ["HT1", "HTX", "HT2"]),
+    ("First to score", "First team to score*", ["FG1", "FGX", "FG2"]),
+    ("Corners 9.5", "Corners: over or under 9.5", ["CRO9.5", "CRU9.5"]),
+    ("Most corners", "Most corners", ["CR1", "CRX", "CR2"]),
     ("Draw no bet", "Draw no bet", ["DNB1", "DNB2"]),
     ("Exact score", "Exact full-time score", [f"CS{h}-{a}" for h, a in bets.SCORES]),
 ]
@@ -50,6 +54,15 @@ FULL_NAMES = {
 
 def _r(x, n):
     return round(float(x), n) if pd.notna(x) and np.isfinite(x) else None
+
+
+def odds_time() -> str | None:
+    """When the odds file was last published, so the page doesn't pass its own update time off as the odds' age."""
+    try:
+        r = requests.head(FIXTURES_URL, timeout=20, allow_redirects=True, headers={"User-Agent": "footy-model/0.1"})
+        return pd.Timestamp(r.headers["Last-Modified"]).strftime("%Y-%m-%dT%H:%MZ")
+    except (requests.RequestException, KeyError, ValueError):
+        return None
 
 
 def kickoffs() -> dict:
@@ -91,9 +104,11 @@ def team_stats(games: pd.DataFrame, team: str, home: bool) -> dict | None:
     at = (games.home == team).to_numpy()
     gf, ga = np.where(at, games.hg, games.ag), np.where(at, games.ag, games.hg)
     sot = np.where(at, games.hst, games["ast"]).astype(float)
+    cor = np.where(at, games.hc, games.ac).astype(float)
     here = at == home
     return {"played": len(games), "scored": _r(gf.mean(), 2), "conceded": _r(ga.mean(), 2),
             "onTarget": _r(np.nanmean(sot), 1) if np.isfinite(sot).any() else None,
+            "corners": _r(np.nanmean(cor), 1) if np.isfinite(cor).any() else None,
             "over25": _r((gf + ga > 2.5).mean(), 3), "both": _r(((gf > 0) & (ga > 0)).mean(), 3), "clean": _r((ga == 0).mean(), 3),
             "venue": [int(((gf > ga) & here).sum()), int(((gf == ga) & here).sum()), int(((gf < ga) & here).sum())]}
 
@@ -189,7 +204,7 @@ def export(log: str | None = None, previous: str | None = None) -> dict:
         m.update(background(played, m["home"], m["away"], m["date"]))
     acc = [*accuracy(oos), surest_accuracy(oos)]
     by = {a["bet"]: a for a in acc}
-    out = {"updated": at.strftime("%Y-%m-%dT%H:%MZ"), "minEdge": MIN_EDGE, "matches": ms, "results": recent_results(results),
+    out = {"updated": at.strftime("%Y-%m-%dT%H:%MZ"), "oddsFrom": odds_time(), "minEdge": MIN_EDGE, "matches": ms, "results": recent_results(results),
            "groups": {g: list(c.items()) for g, c in bets.GROUPS.items()},
            "list": [{"name": n, "codes": c, "right": by[a]["right"], "usual": by[a]["usual"]} for n, a, c in LIST],
            "names": FULL_NAMES, "calibration": calibration(oos), "accuracy": acc, "log": practice_log(log)}
