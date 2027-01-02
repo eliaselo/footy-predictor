@@ -1,6 +1,6 @@
 # footy: football match prediction and value finder (personal use)
 
-Predicts the result, goals, half time, double chance, draw no bet and both teams to score for the top 5 European leagues
+Predicts the result, goals, half time, corners, first team to score, double chance, draw no bet and both teams to score for the top 5 European leagues
 (Premier League, La Liga, Bundesliga, Serie A, Ligue 1), compares them with
 bookmaker odds, and flags bets where the price is higher than the fair price.
 
@@ -35,10 +35,11 @@ you trust, such as your home network.
 **Goals, half time and other bet types**
 
 Open a match to see the likeliest full-time and half-time scores, then our chance and fair odds for **every option** in
-18 bet types: both teams to score, double chance, total goals, half-time result and goals, half-time/full-time, odd or
-even, draw no bet, result with goals, win either half, team goals, winning margin, correct score and more. Pick a bet,
+21 bet types: both teams to score, double chance, total goals, half-time result and goals, half-time/full-time, odd or
+even, draw no bet, result with goals, win either half, team goals, winning margin, correct score, first team
+to score, total corners, most corners and more. Pick a bet,
 type the odds you see and tap *Check this bet*; it can be logged as a paper bet and settles by itself. Draw no bet is
-refunded on a draw. Only double chance, draw no bet and over/under 2.5 have a sharp price to compare with, so the other
+refunded on a draw. For first team to score, the app asks you who it was when the scores alone don't show it. Only double chance, draw no bet and over/under 2.5 have a sharp price to compare with, so the other
 extra bets are never marked as value.
 Accuracy on unseen seasons: [reports/markets.md](reports/markets.md) (`python -m footy markets` rebuilds it).
 
@@ -114,6 +115,7 @@ Options: `picks --bankroll 5000 --min-edge 0.05`.
 | Elo | `footy/elo.py` | Goal-difference Elo, season-to-season regression, promoted teams start below average |
 | Blend + calibration | `footy/blend.py` | Multinomial logistic regression on log-probabilities (a log-linear pool). Trained only on earlier seasons' out-of-sample predictions. The app's final number starts from the sharp market's fair odds and lets the ratings nudge them |
 | Goals, half time, side bets | `footy/markets.py`, `footy/bets.py` | Finds the expected goals that reproduce the app's result chances and the sharp over/under 2.5 price, builds one table of scorelines, and reads every bet from it. Half time uses the share of goals scored before the break, learned from past seasons, and a joined half-time and full-time table covers bets that need both |
+| Corners | `footy/corners.py` | Each team's recent corners won and given away against its league's average, plus the market's favourite and expected goals, feed a negative binomial for the total and a beta-binomial for which team takes more. Half-time corners aren't in our data |
 | Extra models (optional) | `footy/ensemble.py` | From the open-source [penaltyblog](https://github.com/martineastwood/penaltyblog) library: bivariate Poisson, negative binomial, Weibull copula goal models; Massey, Colley and pi ratings. Plus recent-form features (goals, shots, shots on target, points), an idea borrowed from mhaythornthwaite/Football_Prediction_Project (MIT) |
 | Backtest | `footy/backtest.py` | Weekly refits, log loss / Brier / RPS, value-bet simulation with quarter Kelly (max 2% stake), ROI with bootstrap CI, closing line value (CLV) |
 

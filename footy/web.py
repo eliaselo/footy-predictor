@@ -454,6 +454,9 @@ BETS_TPL = """
 <div><b>{{ b.home }} v {{ b.away }}</b>{% if b.score == b.score and b.score %} <span class="mute">({{ b.score }})</span>{% endif %}</div>
 <div class="small mute">{{ outcomes.get(b.pick, b.pick) }} @ {{ '%.2f'|format(b.odds) }} · our fair {{ '%.2f'|format(b.model_fair_odds) }}
 {% if b.clv == b.clv %} · close fair {{ '%.2f'|format(b.close_fair_odds) }} · CLV <span class="{{ cls(b.clv) }}">{{ pct(b.clv) }}</span>{% endif %}</div>
+{% if needs_first(b) %}<form method="post" action="/first"><input type="hidden" name="home" value="{{ b.home }}"><input type="hidden" name="away" value="{{ b.away }}">
+<input type="hidden" name="date" value="{{ b.date }}"><p class="small" style="margin:8px 0 0">The result doesn't show who scored first. Which team was it?</p>
+<div class="row" style="gap:6px"><button class="ghost" name="team" value="1">{{ b.home }}</button><button class="ghost" name="team" value="2">{{ b.away }}</button></div></form>{% endif %}
 </div>{% endfor %}
 {% endif %}
 <form method="post" action="/run/settle"><button class="ghost">Settle finished games</button></form>
@@ -483,10 +486,20 @@ def bets():
             verdict = f"<b class='neg'>No edge</b>: after {n} bets your CLV range{rng} is below zero. Do not bet real money."
         else:
             verdict = f"<b>Not proven yet</b>: after {n} bets the CLV range{rng} still includes zero. Keep going."
-    return page(BETS_TPL, "bets", s=s, verdict=verdict, outcomes=OUTCOMES, pct=_pct,
+    return page(BETS_TPL, "bets", s=s, verdict=verdict, outcomes=OUTCOMES, pct=_pct, needs_first=tracker.needs_first,
                 units=lambda x: "–" if x is None or not np.isfinite(x) else f"{x:+.2f}",
                 pct0=lambda x: "–" if x is None or not np.isfinite(x) else f"{x*100:.0f}%",
                 cls=lambda x: "" if x is None or not np.isfinite(x) else ("pos" if x > 0 else "neg" if x < 0 else ""))
+
+
+@app.post("/first")
+def first_goal():
+    f = request.form
+    try:
+        n = tracker.set_first(f.get("home", ""), f.get("away", ""), f.get("date", ""), f.get("team", ""))
+    except SystemExit as e:
+        return redirect(url_for("bets", msg=str(e), err=1))
+    return redirect(url_for("bets", msg=f"Settled {n} bet{'s' if n != 1 else ''}."))
 
 
 UPDATE_TPL = """

@@ -20,6 +20,7 @@ from scipy.optimize import minimize_scalar
 from scipy.special import gammaln
 from sklearn.linear_model import LogisticRegression
 
+from .corners import CornerModel
 from .dixon_coles import tau
 
 N = 11  # 0..10 goals each
@@ -159,6 +160,7 @@ class SideMarkets:
         # Both teams score a little more often than independent-ish goals imply; learn that shift.
         p = _logit(_sum(m, _BTTS))
         self.btts = LogisticRegression(alpha=1.0).fit(p[:, None], ((t.hg > 0) & (t.ag > 0)).astype(int))
+        self.corners = CornerModel().fit(oos)
         return self
 
     def _fallback_x(self, df):
@@ -177,4 +179,5 @@ class SideMarkets:
                                (_HOME, p[:, 0]), (_DRAW, p[:, 1]), (_AWAY, p[:, 2])):
                 m = m * (1 + mask * (want / np.clip(_sum(m, mask), 1e-9, None) - 1)[:, None, None])
         half = self.half.grid(lh, la)
-        return {"full": m, "half": half, "paths": join_halves(half, self.half.after(lh, la), m), "xg": np.column_stack([lh, la]), "sharp_over": sharp_over}
+        return {"full": m, "half": half, "paths": join_halves(half, self.half.after(lh, la), m), "xg": np.column_stack([lh, la]), "sharp_over": sharp_over,
+                "corners": self.corners.predict(df, p, over)}
