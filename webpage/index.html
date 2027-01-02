@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Football odds practice</title>
-<meta name="claude:search" content="A football odds checker for practice only. It lists upcoming matches with fair chances and fair odds for every option in 18 bet types, such as result, double chance, goals, half-time/full-time and correct score, plus the most likely scores. You type the odds you see, it says whether they are above the fair price, and you can save practice bets that take no money. It also shows a track record. Blue and white sports report look, with a match list beside a checker.">
+<meta name="claude:search" content="A football odds checker for practice only. It lists upcoming matches with fair chances and fair odds for every option in 21 bet types, such as result, double chance, goals, first team to score, corners, half-time/full-time and correct score, plus the most likely scores. You type the odds you see, it says whether they are above the fair price, and you can save practice bets that take no money. It also shows a track record. Blue and white sports report look, with a match list beside a checker.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600&display=swap" rel="stylesheet">
 <style>
@@ -76,7 +76,7 @@ const fair=(m,c)=>Number((1/m.sel[c][0]).toFixed(2));
 const seed=m=>Object.fromEntries(m.best.map((x,i)=>[K[i],x?f2(x):'']));
 const num=s=>{const v=parseFloat(String(s).replace(',','.'));return v>1&&v<1000?v:null};
 // Same rule as the app: beats our fair odds by the minimum edge AND the sharp market's own fair odds.
-// Bets with no sharp market price (half time, both teams score...) can never be marked above fair.
+// Bets with no sharp market price (half time, corners, both teams score...) can never be marked above fair.
 const judge=(m,c,o)=>{const e=o/fair(m,c)-1,s=K.includes(c)?m.sharp[K.indexOf(c)]:m.sel[c][1]&&1/m.sel[c][1];if(s&&e>=D.minEdge&&o/s-1>=0)return['yes','Above fair',e];
  return['no',e>=D.minEdge?s?'Market disagrees':'Can’t confirm':e>=0?'About fair':'Below fair',e]};
 const names=m=>`${esc(m.home)} v ${esc(m.away)}`;
@@ -101,8 +101,11 @@ function verdicts(){const m=D.matches[cur];for(const[c]of Object.values(D.groups
  $('r-'+c).classList.toggle('on',!!o);if(o){const[k,t,e]=judge(m,c,o);b.className='v '+k;b.textContent=`${t} (${e>=0?'+':''}${(e*100).toFixed(1)}%)`}
  s.disabled=!o||started(m)}}
 
-// true = won, false = lost, null = refunded, undefined = half-time score not in yet. Same rules as footy/bets.py.
-function outcome(c,r){const[h,a]=r.score.split('-').map(Number),k=c.slice(0,2),x=c.slice(2),R={1:'H',X:'D',2:'A'};
+// true = won, false = lost, null = refunded, undefined = not known yet (half-time score, corners, or who scored first). Same rules as footy/bets.py.
+function outcome(c,r,first){const[h,a]=r.score.split('-').map(Number),k=c.slice(0,2),x=c.slice(2),R={1:'H',X:'D',2:'A'};
+ if(k==='CR')return r.corners?outcome(R[x]||x,{score:r.corners}):undefined;
+ if(k==='FG'){if(h+a===0)return x==='X';if(h&&a&&first)return x===first;let g=[h,a];if(h&&a){if(!r.half)return;const q=r.half.split('-').map(Number);if(q[0]+q[1])g=q}
+  if(x==='X')return false;if(g[0]&&g[1])return;return(x==='1')===g[0]>0}
  if(c.includes('_'))return c.split('_').every(y=>outcome(y,r));
  if(['HT','HF','WE','MH'].includes(k)){if(!r.half)return;const[p,q]=r.half.split('-').map(Number),h2=h-p,a2=a-q;
   if(k==='HT')return outcome(R[x]||x,{score:r.half});if(k==='HF')return outcome(R[x[0]],{score:r.half})&&outcome(R[x[1]],r);
@@ -116,11 +119,13 @@ function outcome(c,r){const[h,a]=r.score.split('-').map(Number),k=c.slice(0,2),x
  if(c.startsWith('DNB'))return h===a?null:(h>a)===(c==='DNB1');
  if(/^[OU]\d/.test(c))return(h+a>+c.slice(1))===(c[0]==='O');
  return{H:h>a,D:h===a,A:h<a,'1X':h>=a,12:h!==a,X2:h<=a,GG:h>0&&a>0,NG:!h||!a}[c]}
-const settle=b=>{const r=D.results.find(r=>r.home===b.home&&r.away===b.away&&Math.abs(new Date(r.date)-new Date(b.date))<=4*864e5);
- if(!r)return null;const w=outcome(b.pick,r);if(w===undefined)return null;return{score:r.score+(r.half?` (half time ${r.half})`:''),word:w===null?'Refunded':w?'Won':'Lost',pnl:w===null?0:w?b.odds-1:-1}};
+const played=b=>D.results.find(r=>r.home===b.home&&r.away===b.away&&Math.abs(new Date(r.date)-new Date(b.date))<=4*864e5);
+const settle=b=>{const r=played(b);if(!r)return null;const w=outcome(b.pick,r,b.first);if(w===undefined)return null;return{score:r.score+(b.pick.startsWith('CR')?` (corners ${r.corners})`:r.half?` (half time ${r.half})`:''),word:w===null?'Refunded':w?'Won':'Lost',pnl:w===null?0:w?b.odds-1:-1}};
+// A finished match where both teams scored in the same half: only the person can say who was first.
+const asks=b=>b.pick.startsWith('FG')&&!b.first&&!!played(b)?.half&&!settle(b);
 function drawBets(){const s=bets.map(b=>({b,r:settle(b)})).sort((x,y)=>y.b.at-x.b.at),done=s.filter(x=>x.r),tot=done.reduce((a,x)=>a+x.r.pnl,0);
  $('where').textContent=(mem?'Saved in this browser only.':'Private to your own Claude account, on any computer you sign in on.')+(done.length?` ${done.length} finished, ${sg(tot)} units.`:'')+' Each practice bet counts as 1 unit, with no money.';
- $('bets').innerHTML=s.length?s.map(({b,r})=>`<div class="bet"><div><b>${esc(b.home)} v ${esc(b.away)}</b><div class="mute">${esc(teams(name(b.pick),b))} at ${f2(b.odds)}. ${r?`${r.word} ${sg(r.pnl)}, score ${esc(r.score)}`:'Waiting for the result'}</div></div><button class="a" data-del="${esc(b.id)}" aria-label="Remove practice bet on ${esc(b.home)} v ${esc(b.away)}">Remove</button></div>`).join(''):'<p>None yet. Pick a match above and press “Save practice bet”.</p>'}
+ $('bets').innerHTML=s.length?s.map(({b,r})=>`<div class="bet"><div><b>${esc(b.home)} v ${esc(b.away)}</b><div class="mute">${esc(teams(name(b.pick),b))} at ${f2(b.odds)}. ${r?`${r.word} ${sg(r.pnl)}, score ${esc(r.score)}`:asks(b)?`Finished ${esc(played(b).score)}, but that doesn’t show who scored first. Which team was it?`:'Waiting for the result'}</div>${!r&&asks(b)?`<div class="row"><button class="a" data-first="1" data-bet="${esc(b.id)}">${esc(b.home)}</button><button class="a" data-first="2" data-bet="${esc(b.id)}">${esc(b.away)}</button></div>`:''}</div><button class="a" data-del="${esc(b.id)}" aria-label="Remove practice bet on ${esc(b.home)} v ${esc(b.away)}">Remove</button></div>`).join(''):'<p>None yet. Pick a match above and press “Save practice bet”.</p>'}
 
 const keep=()=>{if(mem)try{localStorage.setItem('practice-bets',JSON.stringify(bets))}catch{}};
 const say=t=>{const e=$('said');if(e)e.textContent=t};
@@ -133,6 +138,9 @@ async function save(i){const m=D.matches[cur],odds=num(typed[cur][i]||'');if(!od
 async function del(id){const old=bets;bets=bets.filter(b=>b.id!==id);drawBets();
  if(col)try{await col.doc(id).delete()}catch{bets=old;drawBets()}else keep()}
 
+async function first(id,t){const old=bets,b=bets.find(x=>x.id===id);if(!b)return;const n={...b,first:t};bets=bets.map(x=>x.id===id?n:x);drawBets();
+ if(col)try{await col.doc(id).set(n)}catch{bets=old;drawBets()}else keep()}
+
 async function connect(){try{const c=window.claude;if(!c?.use)return;const[db,user]=await Promise.all([c.use('db'),c.use('user')]);if(!db||!user)return;
  const id=await user.id();if(!id)return;const q=db.collection('data/users/'+id);
  q.onSnapshot(async s=>{if(s.metadata?.fromCache)return;const first=!col,mine=s.docs.map(d=>d.data());
@@ -140,7 +148,7 @@ async function connect(){try{const c=window.claude;if(!c?.use)return;const[db,us
    try{for(const b of add)await q.doc(b.id).set(b);localStorage.removeItem('practice-bets')}catch{}}
   else{bets=mine;drawBets()}},()=>{})}catch{}}
 
-function record(){$('acct').textContent=`Tested on ${D.calibration.matches.toLocaleString('en-GB')} past matches. “Right” is how often our likeliest answer happened. “Usual” is what you would score by always giving the most common answer.`;
+function record(){$('acct').textContent=`Tested on ${D.calibration.matches.toLocaleString('en-GB')} past matches. “Right” is how often our likeliest answer happened. For first team to score (*), the scores don’t always show who was first, so part of that figure is an estimate. “Usual” is what you would score by always giving the most common answer.`;
  $('acc').innerHTML='<b>Prediction</b><b>Right</b><b>Usual</b>'+D.accuracy.map(a=>`<span>${esc(a.bet)}</span><b>${pc(a.right)}</b><span>${pc(a.usual)}</span>`).join('');
  const c=D.calibration;$('calt').textContent=`Checked on ${c.matches.toLocaleString('en-GB')} past matches from ${c.from} to ${c.to}. Each season was predicted using only earlier seasons.`;
  $('cal').innerHTML=c.rows.map(r=>`<div class="c"><b>${pc(r.said)}</b><div class="t"><i style="width:${r.happened*100}%"></i><u style="left:${r.said*100}%"></u></div><span>${pc(r.happened)}</span></div>`).join('');
@@ -156,7 +164,7 @@ function lead(){const n=D.matches.length,open=D.matches.filter(m=>!started(m)).l
 
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.i){cur=+b.dataset.i;document.querySelectorAll('.m').forEach((x,i)=>x.setAttribute('aria-pressed',i===cur));panel();if(innerWidth<=760)$('panel').scrollIntoView({block:'start'})}
- else if(b.dataset.save)save(b.dataset.save);else if(b.dataset.del)del(b.dataset.del);else if(b.id==='reset'){Object.assign(typed[cur],seed(D.matches[cur]));panel()}});
+ else if(b.dataset.save)save(b.dataset.save);else if(b.dataset.first)first(b.dataset.bet,b.dataset.first);else if(b.dataset.del)del(b.dataset.del);else if(b.id==='reset'){Object.assign(typed[cur],seed(D.matches[cur]));panel()}});
 document.addEventListener('input',e=>{const i=e.target.dataset.o;if(i===undefined)return;typed[cur][i]=e.target.value;verdicts()});
 document.addEventListener('input',e=>{if(e.target.id==='find'){only=e.target.value;find()}});
 document.addEventListener('toggle',e=>{const g=e.target.dataset?.m;if(g)open[e.target.open?'add':'delete'](g)},true);

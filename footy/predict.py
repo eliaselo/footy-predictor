@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import bets, dixon_coles as dc
+from . import bets, corners, dixon_coles as dc
 from .backtest import kelly_fraction
 from .blend import make_blender
 from .data import load_feeders
@@ -26,7 +26,7 @@ def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.Data
       (two sources must agree). In the walk-forward backtest this roughly doubled closing-line value per
       bet in every season (see reports/review_2026-12-16.md). None switches the check off.
     """
-    if not {"sh_over25", "mkt_O", "hthg"} <= set(oos.columns):
+    if not {"sh_over25", "mkt_O", "hthg", "cr_total"} <= set(oos.columns):
         raise SystemExit("The prediction model was upgraded. Retrain it first: tap 'Retrain model' on the Update page, "
                          "or run `python -m footy backtest`.")
     pool = with_feeders(results, load_feeders() if feeders is None else feeders)
@@ -45,7 +45,7 @@ def predict_fixtures(results: pd.DataFrame, fixtures: pd.DataFrame, oos: pd.Data
                 elo._maybe_regress(t, current_season)
             rows.append({"idx": idx, **dc.predict(params, r.home, r.away), **predict_ratings(extra, r.home, r.away),
                          "elo_diff": elo.diff(r.home, r.away)})
-    fx = fx.join(pd.DataFrame(rows).set_index("idx"))
+    fx = fx.join(pd.DataFrame(rows).set_index("idx")).join(corners.fixture_rates(results, fx))
 
     fair = shin(fx[[f"open_{k}" for k in "HDA"]].to_numpy())
     for i, k in enumerate("HDA"):
